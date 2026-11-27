@@ -1,0 +1,37 @@
+name: Capture card report
+description: Share how a capture card looks and performs, so others know what to expect.
+labels: [card-report]
+body:
+  - type: input
+    id: card
+    attributes:
+      label: Card name and where it was bought
+      placeholder: "Generic 4K60 HDMI to USB3 stick (MS2131)"
+    validations:
+      required: true
+  - type: input
+    id: vidpid
+    attributes:
+      label: USB VID/PID
+      description: From Device Manager → Details → Hardware Ids
+      placeholder: "USB\\VID_345F&PID_2131"
+    validations:
+      required: true
+  - type: textarea
+    id: descriptors
+    attributes:
+      label: uvcdump.ps1 + uvcparse.py output
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: latency
+    attributes:
+      label: lowlat-probe summary (optional)
+      description: The summary printed at the end of `lowlat-probe run`, with backend and format.
+      render: text
+  - type: textarea
+    id: system
+    attributes:
+      label: PC
+      placeholder: "CPU, GPU, USB controller/port, Windows build"

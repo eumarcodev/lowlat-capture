@@ -1,0 +1,43 @@
+name: build
+
+on:
+  push:
+    branches: [main, develop, "release/**", "hotfix/**", "feature/**"]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure
+        run: cmake --preset release
+
+      - name: Build
+        run: cmake --build --preset release
+
+      - name: Test
+        run: ctest --preset release
+
+      - name: Python tools compile
+        run: python -m py_compile tools/usb-probe/uvcparse.py
+
+      - name: Upload binaries
+        if: hashFiles('build/release/src/probe/lowlat-probe.exe') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: lowlat-probe-${{ github.sha }}
+          path: |
+            build/release/src/probe/lowlat-probe.exe
+            build/release/src/probe/lowlat-probe.pdb
+          if-no-files-found: ignore

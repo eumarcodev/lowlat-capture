@@ -1,0 +1,32 @@
+name: Bug report
+description: Something does not work as described.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps and exact command line
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Console output
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: lowlat-capture version or commit
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows build, capture card, GPU
