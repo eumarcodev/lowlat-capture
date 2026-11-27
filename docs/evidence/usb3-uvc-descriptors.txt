@@ -1,0 +1,47 @@
+
+IF 0 alt 0 class 0e/01 eps=0
+
+IF 1 alt 0 class 0e/02 eps=1
+  VS_INPUT_HEADER formats=2 still=0
+  FORMAT #2 UNCOMPRESSED YUY2 bpp=16 frames=12
+    FRAME #1 1920x1080 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=4147200
+    FRAME #2 2560x1440 fps=[30.00, 20.00, 10.00] maxFrameBuf=7372800
+    FRAME #3 1600x1200 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=3840000
+    FRAME #4 1360x768 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=2088960
+    FRAME #5 1280x1024 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=2621440
+    FRAME #6 1280x960 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=2457600
+    FRAME #7 1280x720 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=1843200
+    FRAME #8 1024x768 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=1572864
+    FRAME #9 800x600 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=960000
+    FRAME #10 720x576 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=829440
+    FRAME #11 720x480 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=691200
+    FRAME #12 640x480 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=614400
+  COLORMATCHING prim=1 xfer=1 matrix=1
+  FORMAT #1 MJPEG frames=12
+    FRAME #1 1920x1080 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=4147200
+    FRAME #2 2560x1440 fps=[30.00, 20.00, 10.00] maxFrameBuf=7372800
+    FRAME #3 1600x1200 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=3840000
+    FRAME #4 1360x768 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=2088960
+    FRAME #5 1280x1024 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=2621440
+    FRAME #6 1280x960 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=2457600
+    FRAME #7 1280x720 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=1843200
+    FRAME #8 1024x768 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=1572864
+    FRAME #9 800x600 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=960000
+    FRAME #10 720x576 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=829440
+    FRAME #11 720x480 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=691200
+    FRAME #12 640x480 fps=[60.00, 50.00, 30.00, 20.00, 10.00] maxFrameBuf=614400
+  COLORMATCHING prim=1 xfer=1 matrix=1
+  EP 0x83 attr=2 (bulk) maxpkt=1024 mult=0 interval=0
+    SS companion maxburst=15 attr=0 bytesPerInterval=0
+
+IF 2 alt 0 class 01/01 eps=0
+
+IF 3 alt 0 class 01/02 eps=0
+
+IF 3 alt 1 class 01/02 eps=1
+  EP 0x82 attr=1 (iso) maxpkt=192 mult=0 interval=4
+    SS companion maxburst=0 attr=0 bytesPerInterval=192
+
+IF 4 alt 0 class 03/00 eps=1
+  EP 0x84 attr=3 (int) maxpkt=64 mult=0 interval=16
+    SS companion maxburst=0 attr=0 bytesPerInterval=64
