@@ -17,6 +17,11 @@ versions: [SemVer](https://semver.org/).
   mean 36.45 ms, p95 40.90 and 1.0 slip/min, with 0 restarts. Against stock: mean −12.4 %, p95
   −17.1 %, slips −84 %. 59.94 Hz and 4K input are held as well; the PS5 test is still open.
 - README: firmware evolution table (stock → FW4.4) with the gains.
+- `tools/fw-probe/frsb_ctl.py`: volatile fast-readout and single-buffer experiments over HID
+  (output geometry, pixel clock divider, frame-memory window W1).
+- Single buffer (W1 = W0) with the genlock at target 30, volatile on the reference card: mean
+  20.84 ms, p95 22.16, 0.7 slips/min in 3 minutes (stock 41.6 ms; −50 %). A 240 MHz pixel clock
+  corrupts the image.
 
 ### Fixed
 
