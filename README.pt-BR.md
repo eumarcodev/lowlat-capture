@@ -39,9 +39,17 @@ pode ser conferida no próprio repositório:
    resultados antes/depois do `lowlat-probe`, e os registros brutos ficam em
    [`docs/evidence/`](docs/evidence/), inclusive as tentativas que falharam (FW4.5 e FW4.5b).
 2. **Mais de um instrumento para o mesmo número.** O loopback mede a placa. O celular a 240 fps mede
-   a luz que sai da tela. O `lowlat-view` mede a si mesmo, e o PresentMon confirma o modo de
-   apresentação. Um instrumento novo só passa a valer depois de conferido contra a referência
-   física.
+   a luz que sai da tela. O `lowlat-view` mede a si mesmo. Um instrumento novo só passa a valer
+   depois de conferido contra a referência física.
+
+   Para o lado do PC, escolhi o [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel,
+   código aberto). Ele lê os eventos de apresentação que o próprio Windows registra (ETW), então não
+   depende do que um aplicativo diz sobre si mesmo, e funciona igual em qualquer aplicativo: o
+   nosso, o PushFPS, o OBS. Ele responde o que nem o celular nem o aplicativo conseguem: se o quadro
+   passou pelo compositor da área de trabalho (DWM) ou foi direto para a tela (flip independente),
+   se o vsync e o tearing estavam ligados, e quanto tempo levou do `Present` até a tela. Foi assim
+   que os ~25 ms que o PushFPS acrescenta foram separados em partes antes de qualquer mudança de
+   código.
 3. **Portões antes de qualquer passo irreversível.** Antes de gravar a flash, nesta ordem:
    - backup conferido por SHA-256;
    - experimento volátil no hardware (o buffer único foi provado em RAM antes do FW4.5c);
@@ -324,6 +332,9 @@ O repositório `sandbox-pokhara/ms21xx-firmware-research`, citado no plano origi
   ([`tools/fw-probe/`](tools/fw-probe/)).
 - **[Claude Code](https://claude.com/claude-code)**, o agente de IA que executou a pesquisa, a
   análise e a documentação junto com o autor.
+- **[PresentMon](https://github.com/GameTechDev/PresentMon) 2.6.0** (Intel, versão de console,
+  assinada): modo de apresentação, vsync e tearing, e o tempo do `Present` até a tela, em qualquer
+  aplicativo.
 - **[ai-memory](https://github.com/akitaonrails/ai-memory) 3.4.7**, de Fabio Akita: memória de longo
   prazo do agente. Guarda as regras do projeto, os números medidos, as armadilhas e os procedimentos,
   e faz a passagem de contexto de uma sessão para a próxima.
