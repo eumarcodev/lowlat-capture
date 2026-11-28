@@ -22,7 +22,9 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hid_readonly_probe import Card, hid  # noqa: E402
 
-ALLOWED_WRITES = {0xF624, 0xF625, 0xF620, 0x1C42, 0x1C45}
+# Owner-approved: vtotal + strobe + trim counters (2026-11-28), htotal 0xF622/23 (2026-11-28).
+ALLOWED_WRITES = {0xF622, 0xF623, 0xF624, 0xF625, 0xF620, 0x1C42, 0x1C45}
+HTOTAL_RANGE = (2360, 2380)  # stock 2370; small steps only
 
 
 def qpc_hns():
@@ -49,6 +51,13 @@ class Fw3Card(Card):
     def set_vtotal(self, v):
         self.write_x(0xF624, v & 0xFF)
         self.write_x(0xF625, v >> 8)
+        self.write_x(0xF620, 1)
+
+    def set_htotal(self, h):
+        if not HTOTAL_RANGE[0] <= h <= HTOTAL_RANGE[1]:
+            raise RuntimeError(f"htotal {h} outside {HTOTAL_RANGE}")
+        self.write_x(0xF622, h & 0xFF)
+        self.write_x(0xF623, h >> 8)
         self.write_x(0xF620, 1)
 
     def hold_trim(self):
@@ -79,6 +88,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=10)
     ap.add_argument("--delay", type=float, default=0)
     ap.add_argument("--vtotal", type=int)
+    ap.add_argument("--htotal", type=int, help="drift: set htotal instead of vtotal")
     a = ap.parse_args()
 
     c = Fw3Card()
@@ -97,16 +107,22 @@ def main():
             log(f"restored vtotal={a.vtotal}; now {c.snapshot()}")
             return
 
-        if not a.vtotal or not 1100 <= a.vtotal <= 1150:
+        use_h = a.htotal is not None
+        if use_h:
+            if not HTOTAL_RANGE[0] <= a.htotal <= HTOTAL_RANGE[1]:
+                raise SystemExit(f"--htotal must be within {HTOTAL_RANGE}")
+        elif not a.vtotal or not 1100 <= a.vtotal <= 1150:
             raise SystemExit("--vtotal must be within 1100..1150")
         time.sleep(a.delay)
         if not output_running(c):
             raise SystemExit("no output frames (0xF1AC not moving): start the capture first")
-        orig = c.u16(0xF624)
+        reg, setter, value = (0xF622, c.set_htotal, a.htotal) if use_h else (0xF624, c.set_vtotal, a.vtotal)
+        name = "htotal" if use_h else "vtotal"
+        orig = c.u16(reg)
         log(f"before: {c.snapshot()}")
         try:
-            c.set_vtotal(a.vtotal)
-            log(f"DRIFT_START vtotal {orig} -> {a.vtotal}")
+            setter(value)
+            log(f"DRIFT_START {name} {orig} -> {value}")
             end = time.time() + a.seconds
             nxt = 0
             while time.time() < end:
@@ -116,8 +132,8 @@ def main():
                     nxt = time.time() + 5
                 time.sleep(0.3)
         finally:
-            c.set_vtotal(orig)
-            log(f"DRIFT_END vtotal restored to {orig}; {c.snapshot()}")
+            setter(orig)
+            log(f"DRIFT_END {name} restored to {orig}; {c.snapshot()}")
     finally:
         c.close()
 

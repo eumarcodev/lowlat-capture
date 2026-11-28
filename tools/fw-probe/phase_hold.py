@@ -1,14 +1,16 @@
 """PC-side phase hold for MS2131 cards in the lowlat-probe loopback (FW3, volatile only).
 
 Reads the live latency that `lowlat-probe run --live FILE` appends every 0.5 s and steers the
-card's output vtotal (XDATA 0xF624/25 + strobe 0xF620) so the latency stays near --target:
-  latency above target + band -> vtotal 1124 (output slightly faster, latency falls)
-  latency below target - band -> vtotal 1126 (output slightly slower, latency rises)
-  otherwise                   -> vtotal 1125 (stock)
-The Timer 1 trim streak counters (0x1C42, 0x1C45) are held at 0. The script never reads the card
-during the run (heavy HID polling disturbs the stock rate loop) and restores vtotal 1125 at the end.
+card's output htotal (XDATA 0xF622/23 + strobe 0xF620) so the latency stays near --target:
+  latency above target + band -> htotal --fast  (output faster, latency falls)
+  latency below target - band -> htotal --slow  (output slower, latency rises)
+  otherwise                   -> htotal --mid
+Writes happen only when the chosen value changes. Any HID traffic delays the firmware main loop,
+which strobes every output frame, and slows the output; so the script never reads the card during
+the run and does not hold the Timer 1 trim counters unless --hold-trim is given. htotal is restored
+to 2370 at the end.
 
-  python -I phase_hold.py --live live.txt --seconds 180 --target 37 --band 1 --log hold.log
+  python -I phase_hold.py --live live.txt --seconds 180 --target 36 --band 1 --log hold.log
 """
 import argparse
 import math
@@ -19,7 +21,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fw3_phase import Fw3Card, qpc_hns  # noqa: E402
 
-STOCK = 1125
+STOCK_HTOTAL = 2370
 
 
 def last_line(path):
@@ -35,43 +37,54 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--live", required=True)
     ap.add_argument("--seconds", type=float, default=180)
-    ap.add_argument("--target", type=float, default=37.0)
+    ap.add_argument("--target", type=float, default=36.0)
     ap.add_argument("--band", type=float, default=1.0)
-    ap.add_argument("--step", type=int, default=1, help="vtotal change in lines (1 or 2)")
+    ap.add_argument("--fast", type=int, default=2369)
+    ap.add_argument("--mid", type=int, default=2370)
+    ap.add_argument("--slow", type=int, default=2371)
+    ap.add_argument("--wrap-above", type=float, default=0.0,
+                    help="if > 0: above this latency go --wrap (slower) so the phase wraps to the low end")
+    ap.add_argument("--wrap", type=int, default=2373)
+    ap.add_argument("--hold-trim", action="store_true", help="also zero 0x1C42/0x1C45 once per second")
     ap.add_argument("--log", required=True)
     a = ap.parse_args()
-    if not 1 <= a.step <= 2:
-        raise SystemExit("--step must be 1 or 2")
 
     c = Fw3Card()
     log = open(a.log, "w", encoding="ascii")
-    current = STOCK
+    current = STOCK_HTOTAL
     seen = None
+    writes = 0
+    next_trim = 0.0
     try:
         end = time.time() + a.seconds
         while time.time() < end:
-            c.hold_trim()
+            if a.hold_trim and time.time() >= next_trim:
+                c.hold_trim()
+                next_trim = time.time() + 0.9
             ln = last_line(a.live)
             if ln and ln[0] != seen:
                 seen = ln[0]
                 med = float(ln[1])
                 want = current
                 if not math.isnan(med):
-                    if med > a.target + a.band:
-                        want = STOCK - a.step
+                    if a.wrap_above > 0 and med > a.wrap_above:
+                        want = a.wrap
+                    elif med > a.target + a.band:
+                        want = a.fast
                     elif med < a.target - a.band:
-                        want = STOCK + a.step
+                        want = a.slow
                     else:
-                        want = STOCK
+                        want = a.mid
                 if want != current:
-                    c.set_vtotal(want)
+                    c.set_htotal(want)
                     current = want
-                log.write(f"{qpc_hns()} med={med:.2f} n={ln[2]} vtotal={current}\n")
+                    writes += 1
+                log.write(f"{qpc_hns()} med={med:.2f} n={ln[2]} htotal={current}\n")
                 log.flush()
             time.sleep(0.1)
     finally:
-        c.set_vtotal(STOCK)
-        log.write(f"{qpc_hns()} END vtotal restored to {STOCK}\n")
+        c.set_htotal(STOCK_HTOTAL)
+        log.write(f"{qpc_hns()} END htotal restored to {STOCK_HTOTAL}; {writes} changes\n")
         log.close()
         c.close()
 

@@ -51,10 +51,47 @@ access kept htotal at 2370 (5.3 slips/min).
 the once-per-second check sees fewer than 60 frames and shortens htotal. Keep HID access during a
 capture to a minimum, or hold `0x1C42`/`0x1C45` at 0 while polling.
 
+## Phase hold, PC-side (loopback only)
+
+`lowlat-probe run --live FILE` writes the median latency every 0.5 s;
+[`tools/fw-probe/phase_hold.py`](../../tools/fw-probe/phase_hold.py) reads it and steers the card.
+htotal `0xF622/23` was added to the approved list by the owner for this step.
+
+What did not work, and why:
+
+| Attempt | Result |
+|---|---|
+| vtotal 1124/1126 as the knob | Both values make the latency **rise** ~3–4 ms/s (output ~59.3–59.4 fps). vtotal cannot speed the output up. |
+| Response test: writing the same htotal 2370 (strobe only) while zeroing the trim counters every 0.3 s | Latency still rose ~3 ms/s, output 59.4 fps: the **HID traffic itself** slows the output, not the value. |
+
+*Inference:* the firmware strobes every output frame from its main loop (danilobreda's notes: `0xF620`
+is consumed once per output frame), and each HID request delays that loop. This also explains the
+htotal walk in the first run: fewer counted frames per second, so the stock trim shortened htotal.
+
+So the loop must write rarely, never read the card, and not hold the trim counters. With the GPU at
+60.000 Hz: htotal 2369 ≈ 60.038 fps (phase falls ~0.6 ms/s), 2370 ≈ 60.013 (falls ~0.2 ms/s, as
+observed), 2371 ≈ 59.987 (rises ~0.2 ms/s); writes only when the chosen value changes.
+
+| 3-min run | Mean | p5 | p50 | p95 | Slips/min | Writes |
+|---|---|---|---|---|---|---|
+| Stock after re-plug, no HID (90 s) | 46.1 | 43.6 | 46.4 | 49.0 | 5.3 | 0 |
+| Hold, vtotal knob, target 37 | 41.4 | 33.6 | 41.4 | 49.0 | 65.3 | many |
+| Hold, htotal 2369/2370/2371, target 36 ±1 | 39.8 | 36.7 | 39.1 | 47.3 | **1.7** | 27 |
+| Same + wrap above 44 ms (htotal 2373), target 35.5 ±0.75 | **38.8** | 36.2 | **38.2** | **44.0** | 2.7 | 41 |
+
+Observations:
+
+- Holding works: the latency stays mostly at 36.5–40 ms and the slip rate is the lowest measured.
+- Approached from above (output faster), the latency does not go below ~36.5 ms: it steps up by
+  ~2.5 ms instead, and then falls again. Approached from below (the sweep), 33–35 ms showed only
+  right after a wrap. The stable floor is therefore ~36.5–37 ms, not 34–35.
+- Gain against free-running runs: ~3 ms against the F2 mean (41.8) and ~2–7 ms against single
+  free runs (41–46), which sit at a random phase. That is about the run-to-run noise (~2.6 ms) in
+  mean, but the spread shrinks a lot (p95 44 instead of 48–49) and the stutters stay low.
+
 ## Next
 
-Holding the phase needs a control loop. Options, both volatile first:
-
-1. PC-side: adjust vtotal from the latency `lowlat-probe` measures (loopback only; proves the gain).
-2. Firmware: a main-loop routine like danilobreda's genlock, using `0xE160`/`0xF1AC` (needs FW4,
-   a flash write, with the backup and a SPI programmer as fallback).
+The PC-side hold needs the loopback's latency stamps, so it cannot help a console source (PS5): there
+the PC does not know the input timing. A real genlock has to run in the firmware, which sees the input
+frame toggle `0xE160` (FW4: flash write, with the verified backup and a SPI programmer as fallback),
+as danilobreda did on his build.
