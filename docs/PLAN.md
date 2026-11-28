@@ -215,6 +215,12 @@ flash over the vendor HID interface; the MS2130 runs its whole firmware from ext
 Go/no-go: stop after FW2 if no plausible timing control is found, and after FW3 if no change beats
 the run-to-run noise (~2.6 ms in mean).
 
+Status 2026-11-28: FW1 done (HID works on PID 2131, flash backed up, build `Apr 09 2025`,
+[evidence](evidence/fw1-research-2026-11-28.md)). FW2 go (no hardware genlock; stock Timer 1 loop
+trims htotal toward the USB rate, never the input; [evidence](evidence/fw2-analysis-2026-11-28.md)).
+FW3 phase sweep go: best phase ~35 ms vs ~41 ms mean, ~5–6 ms possible gain; holding the phase is
+the next step ([evidence](evidence/fw3-phase-sweep-2026-11-28.md)).
+
 Scope note: the card exposes the same UVC interface as many MS2130/MS2131 sticks, so the tools
 should work for other cheap UVC cards; a "report your card" issue template collects
 `uvcdump` output from users.
