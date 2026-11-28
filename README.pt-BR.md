@@ -102,14 +102,15 @@ Loopback na placa de referência (MF YUY2 1080p60, fonte de 60 Hz, da tela até 
 | FW4.1b | Rotina adicionada, sem gancho | 41,45 | 49,25 | 9,0 | +4,6 % | −0,4 % | −0,2 % | +43 % |
 | FW4.2 | Rotina ligada ao laço, genlock desligado | 42,25 | 48,66 | 1,3 | +1,9 % | +1,6 % | −1,4 % | −79 % |
 | FW4.3 | Genlock ligado pela HID (volátil), ajustado | 35,98 | 37,67 | 0 | **−14,8 %** | −13,5 % | −23,7 % | −100 % |
-| **FW4.4** | **Genlock ligado de fábrica, soak de 2 h** | **36,45** | **40,90** | **1,0** | +1,3 % | **−12,4 %** | **−17,1 %** | **−84 %** |
+| FW4.4 | Genlock ligado de fábrica, soak de 2 h | 36,45 | 40,90 | 1,0 | +1,3 % | −12,4 % | −17,1 % | −84 % |
+| **FW4.5c** | **Buffer único + genlock com alvo 30, soak de 20 min** | **21,08** | **22,20** | **0,8** | **−42,2 %** | **−49,3 %** | **−55,0 %** | **−87 %** |
 
 - **Do FW4.1 ao FW4.2 a placa se comporta como a de fábrica.** O genlock está desligado em todos
   eles. As diferenças entre eles, travadas incluídas, vêm da fase livre caindo em pontos diferentes
   a cada medição, não do firmware.
 - **O ganho vem do genlock (FW4.3).** São cerca de 5 ms a menos na média, os piores quadros ficam
   bem mais perto da média e as travadas quase somem.
-- **O FW4.4 (o resultado final até agora) mantém esse ganho sem o PC fazer nada.** Num soak de 2 h
+- **O FW4.4 mantém esse ganho sem o PC fazer nada.** Num soak de 2 h
   (431.950 quadros), a média de cada janela de 10 minutos ficou entre 35,95 e 36,99 ms, sem nenhum
   reinício da placa. A leitura da flash depois dos testes saiu idêntica byte a byte.
 - Do FW4.1 ao FW4.3 os números são de uma medição de 3 minutos; o FW4.4 é uma medição de 2 h. O
@@ -119,13 +120,20 @@ Loopback na placa de referência (MF YUY2 1080p60, fonte de 60 Hz, da tela até 
 - **Outras entradas:** uma fonte de 59,94 Hz dá o mesmo resultado (média de 36,6–37,1 ms). A entrada
   4K também é travada (36,85 ms). A entrada 720p fica como a de fábrica (o genlock só roda com
   entrada 1080p).
-- **Próximo passo: buffer único.** Com os dois buffers de quadro apontando para a mesma memória e
-  o genlock mantendo o leitor logo atrás do escritor, a média caiu para **20,84 ms (−50 % contra a
-  de fábrica)** num teste volátil de 3 minutos, com a imagem perfeita
-  ([evidência](docs/evidence/fr-sb-tests-2026-11-28.md)). Ainda não está numa imagem de
-  firmware (FW4.5).
+- **FW4.5c (o resultado final até agora): buffer único.** Os dois buffers de quadro apontam para a
+  mesma memória, e o genlock mantém o leitor logo atrás do escritor. Num soak de 20 minutos (71.998
+  quadros) a média é **21,08 ms (−49 % contra a de fábrica)**, p50 20,83 e p95 22,20, sem nenhum
+  reinício da placa e sem o buffer único ser devolvido durante uma medição. A 59,94 Hz dá 21,72 ms
+  (p95 30,60), em MJPEG 21,34 ms, e depois de uma entrada 720p a placa volta sozinha ao buffer
+  único. Com entrada 720p a placa fica em buffer duplo, com latência parecida com a de fábrica
+  (40,3 ms), porque o genlock não roda nesse modo
+  ([evidência](docs/evidence/fw4-5-single-buffer-2026-11-28.md)).
+- **Limites conhecidos do FW4.5c:** por ~1–1,6 s depois de o vídeo começar, podem sair alguns
+  quadros antigos (o buffer único liga antes de a fase chegar ao alvo). Uma fonte que não esteja a
+  60 nem a 59,94 Hz (por exemplo consoles retrô a ~59,7 Hz) deixa o buffer único ligado com a fase
+  girando, o que pode rasgar a imagem; `genlock_ctl.py sbmode 0` desliga o buffer único (volátil).
 - **Ainda não testado:** um console de verdade (PS5) e o total da HDMI até a luz na tela com o
-  FW4.4 (fábrica: ~62 ms com o PushFPS).
+  FW4.5c (fábrica: ~62 ms com o PushFPS).
 
 Detalhes: [FW4.3](docs/evidence/fw4-3-genlock-tuning-2026-11-28.md),
 [FW4.4](docs/evidence/fw4-4-genlock-on-2026-11-28.md), plano e regras de cada etapa em
@@ -169,8 +177,8 @@ vídeo na entrada HDMI da placa de captura e rodar `lowlat-probe run --output 1`
 
 O roadmap completo está em [docs/ROADMAP.md](docs/ROADMAP.md). Em resumo:
 
-- **Agora:** terminar os testes do FW4.4 na placa de referência (o PS5), depois testar a
-  leitura rápida do quadro e o buffer único, com a meta de 20–35 ms da HDMI até a tela.
+- **Agora:** testar o FW4.5c com um console de verdade (o PS5) e medir da HDMI até a luz na
+  tela, com a meta de 20–35 ms.
 - **Depois, só se o projeto tiver adesão** da comunidade **e** o resultado na placa atual for bom no
   uso do dia a dia: comprar placas de vendedores diferentes (Mercado Livre, Shopee, AliExpress) e um
   gravador SPI para testar mais chips e firmwares, e fazer um aplicativo simples para quem não tem
@@ -225,6 +233,48 @@ O repositório `sandbox-pokhara/ms21xx-firmware-research`, citado no plano origi
   ([`tools/fw-probe/`](tools/fw-probe/)).
 - **[Claude Code](https://claude.com/claude-code)**, o agente de IA que conduziu a pesquisa, a
   análise e a documentação junto com o autor.
+
+## Modelos de IA usados e os erros que eles cometeram
+
+Este projeto é feito com IA, e queremos deixar claro como.
+
+**Modelos**
+- **Claude Opus 5.5** (`claude-opus-5-5`), no [Claude Code](https://claude.com/claude-code): o
+  agente principal, trabalhando junto com o autor. Fez a pesquisa, a análise do firmware, o código
+  (`lowlat-probe`, `tools/fw-probe/`, os patches de firmware), os testes no simulador, as medições
+  no hardware e a documentação. Os commits dele têm a linha `Co-Authored-By: Claude Opus 5.5`.
+  Agentes auxiliares no mesmo modelo fizeram partes da análise estática.
+- **Claude Fable 5.2** (`claude-fable-5-2`): revisões independentes, só de leitura, e verificações
+  de funcionamento das imagens de firmware antes de cada gravação na flash. Recebeu só o código,
+  não as conclusões do agente principal.
+
+**O que fica com o autor:** todas as decisões, a aprovação de cada gravação na flash, conectar e
+replugar a placa, a conferência visual da imagem e o próprio hardware.
+
+**Todos os números deste README foram medidos** na placa de referência. Os registros brutos estão em
+[`docs/evidence/`](docs/evidence/).
+
+**Erros que a IA cometeu e como foram pegos:**
+- **Gravador de flash (antes do FW4.1b):** a simulação dos testes zerava o contador de gravação de
+  página do firmware a cada relatório, coisa que o firmware de verdade não faz. Isso escondia um
+  defeito que podia deslocar todas as gravações seguintes. Foi achado ao reforçar o gravador e
+  corrigido no `flash_write.py` (PR #2), com a simulação acertada.
+- **Testes sem supervisão do FW4.4:** as medições de 59,94 Hz, 720p e 4K rodaram com a
+  configuração errada e não valeram, e a IA primeiro culpou a tela bloqueada. A causa real era a
+  trava de foco do Windows: a partir da segunda medição, o gerador caía sem aviso numa janela sem
+  borda a 60 Hz. Foi descoberto nos testes repetidos com o autor presente. O probe foi corrigido e
+  os testes foram refeitos ([evidência](docs/evidence/fw4-4-genlock-on-2026-11-28.md)).
+- **E2 (leitura rápida):** a análise estática sugeriu htotal 2000. Isso quebra o mínimo do próprio
+  firmware (a linha terminaria antes da área ativa). Foi pego na leitura dos registradores ao vivo
+  (E0), feita antes do teste, que usou 2120.
+- **Primeira versão do FW4.5:** foi gravada na placa com uma regra de devolução do buffer único
+  sensível demais, e no hardware ele alternava a cada poucos segundos. O projeto passou em 52 testes
+  no simulador, mas o simulador não modelava o quadro atrasado que a placa às vezes produz. Foi
+  achado na primeira medição no hardware e isolado com testes voláteis. O FW4.5b, mais tolerante,
+  ainda alternava cerca de 1,7 vez por minuto: depois de um quadro atrasado a fase anda de verdade,
+  e as leituras de fase distantes ainda encerravam o buffer único. O FW4.5c não deixa mais as
+  leituras de fase encerrarem o buffer único, e ele se mantém
+  ([evidência](docs/evidence/fw4-5-single-buffer-2026-11-28.md)).
 
 ## Licença
 

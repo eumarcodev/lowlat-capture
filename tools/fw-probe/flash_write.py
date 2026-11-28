@@ -81,6 +81,11 @@ KNOWN_IMAGES = {
     "c298e58efeeb3a090150bbefe3892adc42bfa4c979315025e4c57c62e5cade77": "FW4.1b routine appended, no hook",
     "8ed74fc3c0dddc84d37cc575cd5b20526733a5e720ef5a6b1c3a24f08b5d9ca5": "FW4.2 genlock v2, disabled",
     "61fda44abd4854da8f2885c2eaa39e9cdd9633b424c94861e673164db6534b54": "FW4.4 genlock on by default",
+    # FW4.5 first build, written on the reference card 2026-11-28; superseded by FW4.5b (released
+    # the single buffer on every transient). Kept so it can be named as --expect-current.
+    "ab13d6b7d4b3ae1509bc362aad3a6628d5a40fa246c9cf8b013bdd7e21291341": "FW4.5 single buffer (superseded)",
+    "baebeb636eeb4cfaea956aea62d6a9ae27e5969003875e9d699be6dd6308632b": "FW4.5b single buffer (superseded)",
+    "3d062b8aba38a698f30d461ade329e2fdf593c45fcc9c4f8b75ede71faa319a1": "FW4.5c single buffer + genlock",
 }
 
 DO_NOT_UNPLUG = ("DO NOT UNPLUG OR RE-PLUG THE CARD. The flash may not hold a valid image. While "
