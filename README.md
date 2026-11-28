@@ -36,9 +36,16 @@ can be checked in the repository itself:
    [CONTRIBUTING](CONTRIBUTING.md) requires `lowlat-probe` results before and after, and the raw
    logs are in [`docs/evidence/`](docs/evidence/), failed attempts included (FW4.5 and FW4.5b).
 2. **More than one instrument for the same number.** The loopback measures the card. A 240 fps
-   phone video measures the light leaving the screen. `lowlat-view` measures itself, and PresentMon
-   confirms the presentation mode. A new instrument counts only after it has been checked against
-   the physical reference.
+   phone video measures the light leaving the screen. `lowlat-view` measures itself. A new
+   instrument counts only after it has been checked against the physical reference.
+
+   For the PC side I chose [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, open
+   source). It reads the presentation events that Windows itself records (ETW), so it does not
+   depend on what an app says about itself, and it works the same on any app: ours, PushFPS, OBS.
+   It answers what neither the phone nor the app can: whether a frame went through the desktop
+   compositor (DWM) or straight to the screen (independent flip), whether vsync and tearing were
+   on, and how long it took from `Present` to the screen. That is how the ~25 ms that PushFPS adds
+   was split into its parts before any code was changed.
 3. **Gates before any irreversible step.** Before a flash write, in this order:
    - a backup checked by SHA-256;
    - a volatile experiment on the hardware (the single buffer was proven in RAM before FW4.5c);
@@ -251,6 +258,12 @@ inside the 20–35 ms goal. After that comes the same work in a PushFPS fork, wi
 request upstream. More cards from different sellers, an SPI programmer and an end-user app come
 only if the project gets traction and the result on the current card is satisfying in daily use.
 
+**PushFPS improvements are developed, tested and released in my fork,
+[eumarcodev/PushFPS](https://github.com/eumarcodev/PushFPS).** Use the fork's versions to test
+them. Each change is also offered to the original project
+([DosukaSOL/PushFPS](https://github.com/DosukaSOL/PushFPS)) as a pull request. When one is merged
+there, I say so here.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Card reports (`tools/usb-probe` output plus a latency run)
@@ -279,6 +292,8 @@ Tools used in the analysis:
 - Python 3 stdlib + `ctypes` with the Windows HID API ([`tools/fw-probe/`](tools/fw-probe/)).
 - [Claude Code](https://claude.com/claude-code), the AI agent that ran the research, analysis and
   documentation with the author.
+- [PresentMon](https://github.com/GameTechDev/PresentMon) 2.6.0 (Intel, console build, signed):
+  presentation mode, vsync and tearing, and the time from `Present` to the screen, for any app.
 - [ai-memory](https://github.com/akitaonrails/ai-memory) 3.4.7 by Fabio Akita: the agent's
   long-term memory. It keeps the project rules, measured numbers, pitfalls and procedures, and hands
   the context over from one session to the next.
