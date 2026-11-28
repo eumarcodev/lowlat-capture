@@ -44,6 +44,30 @@ Measured on the MS2131-class reference card: **60.000 Hz input gave 2.7 slips pe
 gave 5.7–14.7**, with the same average delay. This card's own clock is closer to 60.000 Hz, so a
 source set to exactly 60 Hz stutters least. See [docs/tuning.md](docs/tuning.md).
 
+## Capturing at 30 fps does not help (it hurts)
+
+Many users capture these cards at 30 fps, sometimes to use frame generation back to 60. Measured in
+the loopback (3-minute runs, 60 Hz source):
+
+| Capture | Card delay (mean) | p5 | p95 |
+|---|---|---|---|
+| 1080p60 YUY2 | ~41 ms | 33 | 48 |
+| **1080p30 YUY2** | **60 ms** | 52 | 67 |
+| 1080p30 MJPEG | the card delivers 60 fps anyway (41.9 ms) | | |
+
+At 30 fps the card sends each frame paced over the 33 ms output period instead of 16.7 ms: ~19 ms
+slower. Frame generation (PushFPS, FSR, NVIDIA) interpolates and must wait for the next real frame,
+which takes twice as long at 30 fps. HDMI to photons:
+
+| Setup | Total |
+|---|---|
+| 1080p60, no frame generation | **62 ms** (measured) |
+| 1080p60 + frame generation 2x (60 → 120) | 72 ms (measured) |
+| 1080p30 + frame generation 2x (30 → 60) | **~100 ms** (estimate) |
+
+Capture at **1080p60**, even for 30 fps games (PushFPS drops the repeated frames). Details and
+sources: [docs/notes/1080p30-framegen.md](docs/notes/1080p30-framegen.md).
+
 ## Build
 
 Requirements: Windows 10/11, Visual Studio 2022 (Desktop C++ workload, includes CMake and Ninja).

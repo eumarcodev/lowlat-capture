@@ -39,6 +39,31 @@ cada ~16,7 segundos. Numa placa cujo relógio de saída não acompanha a entrada
 relógios se afastam um quadro inteiro ela repete ou descarta um quadro: a imagem dá uma travadinha
 e o atraso pula até 16,7 ms.
 
+### Capturar a 30 fps não ajuda (e piora)
+
+Muita gente captura a 30 fps com essas placas, às vezes para usar geração de quadros e voltar aos
+60. Medimos no loopback (3 minutos por medição, fonte em 60 Hz):
+
+| Captura | Atraso da placa (média) | p5 | p95 |
+|---|---|---|---|
+| 1080p60 YUY2 | ~41 ms | 33 | 48 |
+| **1080p30 YUY2** | **60 ms** | 52 | 67 |
+| 1080p30 MJPEG | a placa entrega 60 fps assim mesmo (41,9 ms) | | |
+
+A 30 fps a placa envia cada quadro no ritmo da saída, que passa a levar 33 ms em vez de 16,7: ela fica
+~19 ms mais lenta. A geração de quadros (PushFPS, FSR, NVIDIA) interpola e precisa esperar o próximo
+quadro real, que a 30 fps demora o dobro. Somando tudo, da HDMI até a luz na tela:
+
+| Configuração | Total |
+|---|---|
+| 1080p60, sem geração de quadros | **62 ms** (medido) |
+| 1080p60 + geração 2x (60 → 120) | 72 ms (medido) |
+| 1080p30 + geração 2x (30 → 60) | **~100 ms** (estimado) |
+
+**Recomendação:** capture sempre em **1080p60**, mesmo para jogos que rodam a 30 fps (o próprio
+PushFPS remove os quadros repetidos). A banda da USB e a GPU que sobram a 30 fps não viram menos atraso.
+Detalhes e fontes em [docs/notes/1080p30-framegen.md](docs/notes/1080p30-framegen.md).
+
 ## Pesquisa de firmware (em andamento)
 
 O MS2131 tem um núcleo 8051 que configura o caminho de vídeo. A fase FW investiga se um firmware
