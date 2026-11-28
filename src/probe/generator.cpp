@@ -217,13 +217,21 @@ void Generator::threadMain(GenOptions o)
 
     RECT r = od.DesktopCoordinates;
     if (!o.exclusive && o.windowScale > 0.0 && o.windowScale < 1.0) {
+        const LONG fullH = r.bottom - r.top;
         r.right = r.left + LONG((r.right - r.left) * o.windowScale);
-        r.bottom = r.top + LONG((r.bottom - r.top) * o.windowScale);
+        if (o.windowBottom) {
+            r.top = r.bottom - LONG(fullH * o.windowScale);
+        } else {
+            r.bottom = r.top + LONG(fullH * o.windowScale);
+        }
     }
-    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST, kWindowClass, L"lowlat-probe", WS_POPUP | WS_VISIBLE, r.left, r.top,
+    // A borderless helper window (the phone-test counter) must never take the focus: an
+    // exclusive-fullscreen generator on another display leaves fullscreen when it loses focus.
+    const DWORD exStyle = o.exclusive ? WS_EX_TOPMOST : (WS_EX_TOPMOST | WS_EX_NOACTIVATE);
+    HWND hwnd = CreateWindowExW(exStyle, kWindowClass, L"lowlat-probe", WS_POPUP | WS_VISIBLE, r.left, r.top,
                                 r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     if (!hwnd) return fail("CreateWindowEx failed");
-    SetForegroundWindow(hwnd);
+    if (o.exclusive) SetForegroundWindow(hwnd);
     pumpMessages(quit_);
 
     int bw = r.right - r.left;
@@ -329,6 +337,7 @@ void Generator::threadMain(GenOptions o)
     const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
     std::vector<stamp::Rect> whites, blacks, panel, digits;
     uint64_t occluded = 0;
+    int presentErrors = 0;
     int64_t lastKnownDisplay = 0;
     uint32_t lastKnownFrame = 0;
     int64_t lastPresent = nowHns();
@@ -378,12 +387,41 @@ void Generator::threadMain(GenOptions o)
         lastPresent = presented;
         if (hr == DXGI_STATUS_OCCLUDED) {
             ++occluded;
+            // Exclusive fullscreen is dropped when another window takes the focus. Try to get
+            // it back about twice a second, so a long phone test survives clicks elsewhere.
+            if (exclusive && occluded % 100 == 1) {
+                BOOL isFull = FALSE;
+                swap->GetFullscreenState(&isFull, nullptr);
+                if (!isFull) {
+                    ShowWindow(hwnd, SW_RESTORE);
+                    SetForegroundWindow(hwnd);
+                    pumpMessages(quit_);
+                    const HRESULT fs = swap->SetFullscreenState(TRUE, output.Get());
+                    if (SUCCEEDED(fs)) {
+                        pumpMessages(quit_);
+                        rtv.Reset();
+                        backBuffer.Reset();
+                        ctx->ClearState();
+                        ctx->Flush();
+                        const HRESULT rb = swap->ResizeBuffers(0, UINT(bw), UINT(bh), DXGI_FORMAT_UNKNOWN, sd.Flags);
+                        swap->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
+                        device->CreateRenderTargetView(backBuffer.Get(), nullptr, &rtv);
+                        std::fprintf(stderr, "note: exclusive fullscreen restored (resize %s)\n", hrText(rb).c_str());
+                    } else {
+                        std::fprintf(stderr, "note: could not re-enter fullscreen (%s)\n", hrText(fs).c_str());
+                    }
+                }
+            }
             Sleep(5);
             continue;
         }
         if (FAILED(hr)) {
+            // Device removed/reset ends the run; other errors (for example while a fullscreen
+            // switch is in progress) are retried.
             std::fprintf(stderr, "warning: Present failed %s\n", hrText(hr).c_str());
-            break;
+            if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || ++presentErrors > 200) break;
+            Sleep(10);
+            continue;
         }
 
         DXGI_FRAME_STATISTICS st{};
