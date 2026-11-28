@@ -99,7 +99,7 @@ Every number in this README was measured on this PC:
 | CPU | AMD Ryzen 7 5700X (8 cores, 16 threads) |
 | RAM | 32 GB DDR4 at 3600 MT/s (2 modules) |
 | GPU | AMD Radeon RX 9070 XT (driver 32.0.32029.2010) |
-| Main monitor | Samsung, 3840×2160 at 165 Hz |
+| Main monitor | Samsung QN90F 43" (Neo QLED TV), 3840×2160 at 165 Hz, Game Mode on |
 | Card input | RX 9070 XT DisplayPort output → DP-to-HDMI cable → card HDMI input, 1920×1080 at 60 Hz |
 | OS | Windows 11 Pro Insider Preview, build 26320, inbox drivers only (`usbvideo.sys`), Frame Server left at the Windows default |
 
