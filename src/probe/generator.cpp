@@ -1,0 +1,409 @@
+#include "generator.h"
+
+#include "clock.h"
+#include "stamp.h"
+
+#include <d3d11_1.h>
+#include <dxgi1_2.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <cstdio>
+
+using Microsoft::WRL::ComPtr;
+
+namespace lowlat {
+namespace {
+
+std::string hrText(HRESULT hr)
+{
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "0x%08lX", static_cast<unsigned long>(hr));
+    return buf;
+}
+
+LRESULT CALLBACK genWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_SETCURSOR:
+        SetCursor(nullptr);
+        return TRUE;
+    case WM_CLOSE:
+        return 0;  // closed by the owner thread only
+    default:
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+}
+
+constexpr wchar_t kWindowClass[] = L"lowlat-probe-generator";
+
+void pumpMessages(std::atomic<bool>& quit)
+{
+    MSG msg;
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+            quit = true;
+        }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+} // namespace
+
+std::vector<OutputInfo> enumerateOutputs()
+{
+    std::vector<OutputInfo> result;
+    ComPtr<IDXGIFactory1> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return result;
+
+    ComPtr<IDXGIAdapter1> adapter;
+    int flat = 0;
+    for (UINT a = 0; factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; ++a) {
+        DXGI_ADAPTER_DESC1 ad{};
+        adapter->GetDesc1(&ad);
+        ComPtr<IDXGIOutput> output;
+        for (UINT o = 0; adapter->EnumOutputs(o, &output) != DXGI_ERROR_NOT_FOUND; ++o) {
+            DXGI_OUTPUT_DESC od{};
+            output->GetDesc(&od);
+            OutputInfo info;
+            info.index = flat++;
+            info.adapter = ad.Description;
+            info.device = od.DeviceName;
+            info.desktop = od.DesktopCoordinates;
+            DEVMODEW dm{};
+            dm.dmSize = sizeof(dm);
+            if (EnumDisplaySettingsW(od.DeviceName, ENUM_CURRENT_SETTINGS, &dm)) {
+                info.currentWidth = int(dm.dmPelsWidth);
+                info.currentHeight = int(dm.dmPelsHeight);
+                info.currentHz = int(dm.dmDisplayFrequency);
+            }
+            result.push_back(info);
+        }
+    }
+    return result;
+}
+
+Generator::~Generator() { stop(); }
+
+bool Generator::start(const GenOptions& options, std::string& err)
+{
+    stop_ = false;
+    quit_ = false;
+    state_ = 0;
+    thread_ = std::thread(&Generator::threadMain, this, options);
+    while (state_ == 0) {
+        Sleep(1);
+    }
+    if (state_ == 2) {
+        thread_.join();
+        std::lock_guard lock(mutex_);
+        err = error_;
+        return false;
+    }
+    return true;
+}
+
+void Generator::stop()
+{
+    stop_ = true;
+    if (thread_.joinable()) thread_.join();
+}
+
+void Generator::fail(const std::string& message)
+{
+    {
+        std::lock_guard lock(mutex_);
+        error_ = message;
+    }
+    state_ = 2;
+}
+
+std::string Generator::method() const
+{
+    std::lock_guard lock(mutex_);
+    return method_;
+}
+
+std::string Generator::modeText() const
+{
+    std::lock_guard lock(mutex_);
+    return mode_;
+}
+
+std::vector<DisplayRecord> Generator::records() const
+{
+    std::lock_guard lock(mutex_);
+    std::vector<DisplayRecord> out = records_;
+    std::vector<Known> known = known_;
+    std::sort(known.begin(), known.end(), [](const Known& a, const Known& b) { return a.frame < b.frame; });
+    known.erase(std::unique(known.begin(), known.end(),
+                            [](const Known& a, const Known& b) { return a.frame == b.frame; }),
+                known.end());
+    const int64_t period = periodHns_;
+
+    for (auto& r : out) {
+        if (known.empty()) {
+            // No frame statistics: assume the frame shows one refresh after Present returned.
+            r.displayHns = r.presentHns + period;
+            continue;
+        }
+        auto it = std::lower_bound(known.begin(), known.end(), r.frame,
+                                   [](const Known& k, uint32_t f) { return k.frame < f; });
+        if (it != known.end() && it->frame == r.frame) {
+            r.displayHns = it->displayHns;
+            continue;
+        }
+        if (it == known.begin() || it == known.end()) continue;
+        const Known& a = *(it - 1);
+        const Known& b = *it;
+        // Interpolate only across a stretch without dropped or repeated refreshes.
+        if (b.frame - a.frame == b.refresh - a.refresh) {
+            r.displayHns = a.displayHns + int64_t(r.frame - a.frame) * period;
+        }
+    }
+    return out;
+}
+
+void Generator::threadMain(GenOptions o)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+
+    ComPtr<IDXGIFactory2> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return fail("CreateDXGIFactory1 failed");
+
+    ComPtr<IDXGIAdapter1> adapter;
+    ComPtr<IDXGIOutput> output;
+    {
+        int flat = 0;
+        ComPtr<IDXGIAdapter1> a;
+        for (UINT ai = 0; !output && factory->EnumAdapters1(ai, &a) != DXGI_ERROR_NOT_FOUND; ++ai) {
+            ComPtr<IDXGIOutput> out;
+            for (UINT oi = 0; a->EnumOutputs(oi, &out) != DXGI_ERROR_NOT_FOUND; ++oi) {
+                if (flat++ == o.output) {
+                    adapter = a;
+                    output = out;
+                    break;
+                }
+            }
+        }
+    }
+    if (!output) return fail("display output " + std::to_string(o.output) + " not found (see `lowlat-probe list`)");
+
+    DXGI_OUTPUT_DESC od{};
+    output->GetDesc(&od);
+
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    HRESULT hr = D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                                   nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context);
+    if (FAILED(hr)) return fail("D3D11CreateDevice failed " + hrText(hr));
+    ComPtr<ID3D11DeviceContext1> ctx;
+    if (FAILED(context.As(&ctx))) return fail("ID3D11DeviceContext1 not available");
+    {
+        ComPtr<IDXGIDevice1> dxgiDevice;
+        if (SUCCEEDED(device.As(&dxgiDevice))) dxgiDevice->SetMaximumFrameLatency(1);
+    }
+
+    const HINSTANCE inst = GetModuleHandleW(nullptr);
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = genWndProc;
+    wc.hInstance = inst;
+    wc.lpszClassName = kWindowClass;
+    wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    RegisterClassExW(&wc);  // fails harmlessly if already registered
+
+    RECT r = od.DesktopCoordinates;
+    if (!o.exclusive && o.windowScale > 0.0 && o.windowScale < 1.0) {
+        r.right = r.left + LONG((r.right - r.left) * o.windowScale);
+        r.bottom = r.top + LONG((r.bottom - r.top) * o.windowScale);
+    }
+    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST, kWindowClass, L"lowlat-probe", WS_POPUP | WS_VISIBLE, r.left, r.top,
+                                r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
+    if (!hwnd) return fail("CreateWindowEx failed");
+    SetForegroundWindow(hwnd);
+    pumpMessages(quit_);
+
+    int bw = r.right - r.left;
+    int bh = r.bottom - r.top;
+    DXGI_SWAP_CHAIN_DESC1 sd{};
+    sd.Width = UINT(bw);
+    sd.Height = UINT(bh);
+    sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = 2;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    sd.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+
+    ComPtr<IDXGISwapChain1> swap;
+    hr = factory->CreateSwapChainForHwnd(device.Get(), hwnd, &sd, nullptr, nullptr, &swap);
+    if (FAILED(hr)) {
+        DestroyWindow(hwnd);
+        return fail("CreateSwapChainForHwnd failed " + hrText(hr));
+    }
+    factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+
+    bool exclusive = false;
+    std::string modeNote;
+    if (o.exclusive) {
+        DXGI_MODE_DESC want{};
+        want.Width = UINT(o.width);
+        want.Height = UINT(o.height);
+        want.RefreshRate = {UINT(o.refreshHz), 1};
+        want.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        DXGI_MODE_DESC got{};
+        hr = output->FindClosestMatchingMode(&want, &got, device.Get());
+        if (SUCCEEDED(hr)) {
+            swap->ResizeTarget(&got);
+            pumpMessages(quit_);
+            hr = swap->SetFullscreenState(TRUE, output.Get());
+            if (SUCCEEDED(hr)) {
+                pumpMessages(quit_);
+                DXGI_MODE_DESC again = got;
+                again.RefreshRate = {0, 0};
+                swap->ResizeTarget(&again);
+                hr = swap->ResizeBuffers(0, got.Width, got.Height, DXGI_FORMAT_UNKNOWN, sd.Flags);
+                if (SUCCEEDED(hr)) {
+                    exclusive = true;
+                    bw = int(got.Width);
+                    bh = int(got.Height);
+                    periodHns_ = int64_t(10'000'000.0 * got.RefreshRate.Denominator / got.RefreshRate.Numerator + 0.5);
+                    char buf[96];
+                    std::snprintf(buf, sizeof(buf), "%ux%u@%.3f exclusive", got.Width, got.Height,
+                                  double(got.RefreshRate.Numerator) / got.RefreshRate.Denominator);
+                    modeNote = buf;
+                } else {
+                    swap->SetFullscreenState(FALSE, nullptr);
+                }
+            }
+        }
+        if (!exclusive) {
+            std::fprintf(stderr, "warning: exclusive fullscreen failed (%s); using a borderless window\n",
+                         hrText(hr).c_str());
+        }
+    }
+    if (!exclusive) {
+        DEVMODEW dm{};
+        dm.dmSize = sizeof(dm);
+        int hz = 60;
+        if (EnumDisplaySettingsW(od.DeviceName, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1) {
+            hz = int(dm.dmDisplayFrequency);
+        }
+        periodHns_ = 10'000'000 / hz;
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%dx%d@%d borderless window", bw, bh, hz);
+        modeNote = buf;
+    }
+
+    ComPtr<ID3D11Texture2D> backBuffer;
+    ComPtr<ID3D11RenderTargetView> rtv;
+    swap->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
+    hr = device->CreateRenderTargetView(backBuffer.Get(), nullptr, &rtv);
+    if (FAILED(hr)) {
+        if (exclusive) swap->SetFullscreenState(FALSE, nullptr);
+        DestroyWindow(hwnd);
+        return fail("CreateRenderTargetView failed " + hrText(hr));
+    }
+
+    {
+        std::lock_guard lock(mutex_);
+        mode_ = modeNote;
+        records_.clear();
+        records_.reserve(1 << 16);
+        known_.clear();
+        known_.reserve(1 << 16);
+    }
+    state_ = 1;
+
+    const float gray[4] = {0.5f, 0.5f, 0.5f, 1.0f};
+    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    std::vector<stamp::Rect> whites, blacks, panel, digits;
+    uint64_t occluded = 0;
+    int64_t lastKnownDisplay = 0;
+    uint32_t lastKnownFrame = 0;
+    int64_t lastPresent = nowHns();
+
+    auto toD3D = [](const std::vector<stamp::Rect>& v) {
+        static_assert(sizeof(stamp::Rect) == sizeof(D3D11_RECT));
+        return reinterpret_cast<const D3D11_RECT*>(v.data());
+    };
+
+    while (!stop_) {
+        pumpMessages(quit_);
+
+        UINT lastCount = 0;
+        swap->GetLastPresentCount(&lastCount);
+        const uint32_t frame = lastCount + 1;
+        const int64_t period = periodHns_;
+        const int64_t predicted = lastKnownDisplay ? lastKnownDisplay + int64_t(frame - lastKnownFrame) * period
+                                                   : lastPresent + period;
+
+        whites.clear();
+        blacks.clear();
+        panel.clear();
+        digits.clear();
+        if (o.stamps) stamp::layout(frame, bw, bh, whites, blacks);
+        if (o.clock) {
+            const int dw = bw / 16;
+            const int left = (bw - 9 * dw) / 2;
+            const int top = int(bh * 0.30);
+            panel.push_back({left - dw / 2, top - dw / 2, left + 9 * dw + dw / 2, top + 2 * dw + dw / 2});
+            stamp::layoutDigits(uint64_t(predicted / 10'000) % 10'000'000, 7, left, top, dw, digits);
+            // Frame number, smaller, under the clock.
+            const int fw = bw / 40;
+            const int fleft = (bw - 8 * fw) / 2;
+            const int ftop = top + 3 * dw;
+            panel.push_back({fleft - fw / 2, ftop - fw / 2, fleft + 8 * fw + fw / 2, ftop + 2 * fw + fw / 2});
+            stamp::layoutDigits(frame % 1'000'000, 6, fleft, ftop, fw, digits);
+        }
+
+        ctx->ClearView(rtv.Get(), gray, nullptr, 0);
+        if (!panel.empty()) ctx->ClearView(rtv.Get(), black, toD3D(panel), UINT(panel.size()));
+        if (!digits.empty()) ctx->ClearView(rtv.Get(), white, toD3D(digits), UINT(digits.size()));
+        if (!whites.empty()) ctx->ClearView(rtv.Get(), white, toD3D(whites), UINT(whites.size()));
+        if (!blacks.empty()) ctx->ClearView(rtv.Get(), black, toD3D(blacks), UINT(blacks.size()));
+
+        hr = swap->Present(1, 0);
+        const int64_t presented = nowHns();
+        lastPresent = presented;
+        if (hr == DXGI_STATUS_OCCLUDED) {
+            ++occluded;
+            Sleep(5);
+            continue;
+        }
+        if (FAILED(hr)) {
+            std::fprintf(stderr, "warning: Present failed %s\n", hrText(hr).c_str());
+            break;
+        }
+
+        DXGI_FRAME_STATISTICS st{};
+        const bool haveStats = SUCCEEDED(swap->GetFrameStatistics(&st)) && st.PresentCount != 0;
+        std::lock_guard lock(mutex_);
+        records_.push_back({frame, presented, 0});
+        if (haveStats) {
+            ++statsOk_;
+            const int64_t sync = qpcToHns(st.SyncQPCTime.QuadPart);
+            const int64_t shown = sync + (int64_t(st.PresentRefreshCount) - int64_t(st.SyncRefreshCount)) * period;
+            known_.push_back({st.PresentCount, st.PresentRefreshCount, shown});
+            lastKnownDisplay = shown;
+            lastKnownFrame = st.PresentCount;
+        }
+    }
+
+    {
+        std::lock_guard lock(mutex_);
+        method_ = statsOk_ ? "DXGI frame statistics (SyncQPCTime)" : "Present() return + 1 refresh (approximate)";
+        if (occluded) method_ += ", occluded " + std::to_string(occluded) + " times";
+    }
+    if (exclusive) swap->SetFullscreenState(FALSE, nullptr);
+    rtv.Reset();
+    backBuffer.Reset();
+    swap.Reset();
+    DestroyWindow(hwnd);
+    pumpMessages(quit_);
+}
+
+} // namespace lowlat
