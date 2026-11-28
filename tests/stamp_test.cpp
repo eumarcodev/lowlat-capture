@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <algorithm>
 #include <vector>
 
 using namespace lowlat::stamp;
@@ -115,6 +116,31 @@ int main()
         layoutDigits(8, 1, 100, 100, 60, lit);
         CHECK(lit.size() == 7);
         for (const auto& r : lit) CHECK(r.left >= 100 && r.right <= 160 && r.top >= 100 && r.bottom <= 220);
+    }
+
+    // The generator's clock reads back at every size the card may deliver.
+    for (auto s : sizes) {
+        for (uint64_t v : {0ull, 1234567ull, 9999999ull, 8080808ull, 1111111ull}) {
+            Image img(s[0], s[1]);
+            const auto box = clockBox(s[0], s[1]);
+            std::vector<Rect> lit;
+            layoutDigits(v, kClockDigits, box.left, box.top, box.digitWidth, lit);
+            img.fill({{box.left - box.digitWidth / 2, box.top - box.digitWidth / 2, box.left + 9 * box.digitWidth + box.digitWidth / 2,
+                       box.top + 2 * box.digitWidth + box.digitWidth / 2}},
+                     16);
+            img.fill(lit, 235);
+            CHECK(readDigits(img, kClockDigits, box.left, box.top, box.digitWidth) == v);
+        }
+    }
+
+    // No clock (a flat or dark picture) reads as nothing.
+    {
+        Image gray(1920, 1080), dark(1920, 1080);
+        std::fill(dark.y.begin(), dark.y.end(), uint8_t(16));
+        const auto box = clockBox(1920, 1080);
+        CHECK(!readDigits(dark, kClockDigits, box.left, box.top, box.digitWidth).has_value());
+        std::fill(gray.y.begin(), gray.y.end(), uint8_t(200));
+        CHECK(!readDigits(gray, kClockDigits, box.left, box.top, box.digitWidth).has_value());
     }
 
     if (failures) {

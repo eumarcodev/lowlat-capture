@@ -109,11 +109,38 @@ def find_panels(img, w, h, scale=4):
             continue
         aspect = bw / bh
         fill = area / (bw * bh)
-        # Clock panels are 10:3 (3.33); the frame-number panel under each clock is 3:1.
-        if 3.12 < aspect < 3.9 and fill > 0.45:
+        # Clock panels are 10:3 (3.33); the frame-number panel under each clock is 3:1. The loose
+        # lower bound lets a small panel through (blur and perspective squeeze it); pick_clocks
+        # decides which panels are the clocks.
+        if LOOSE_ASPECT < aspect < 3.9 and fill > 0.45:
             panels.append((area, (x0 * scale, y0 * scale, (x1 + 1) * scale, (y1 + 1) * scale), aspect, fill))
     panels.sort(reverse=True)
     return panels, thr
+
+
+LOOSE_ASPECT = 2.9
+STRICT_ASPECT = 3.12
+
+
+def pick_clocks(panels):
+    """Return (native_box, captured_box) or None.
+
+    The captured clock is the largest strict 10:3 panel. A panel left of it whose vertical centre
+    lies inside it is the native clock (lowlat-view draws its own clock there, small). Otherwise
+    the two largest strict panels are used, the left one being native (lowlat-probe counter).
+    """
+    strict = [p for p in panels if STRICT_ASPECT < p[2]]
+    if not strict:
+        return None
+    capt = strict[0][1]
+    aligned = [p for p in panels if p[1] != capt and p[1][2] <= capt[0]
+               and capt[1] <= (p[1][1] + p[1][3]) / 2 <= capt[3]]
+    if aligned:
+        return aligned[0][1], capt
+    if len(strict) < 2:
+        return None
+    two = sorted([strict[0][1], strict[1][1]], key=lambda b: b[0])
+    return two[0], two[1]
 
 
 def digit_points(box):
@@ -363,14 +390,15 @@ def main():
             continue
         if native_box is None:
             panels, thr = find_panels(img, w, h)
-            if len(panels) < 2:
+            picked = pick_clocks(panels)
+            if picked is None:
                 print(f"error: found {len(panels)} clock panel(s) in frame {n}; need both clocks in view "
                       f"(dark threshold {thr}). Use --debug to see the frame.", file=sys.stderr)
                 if a.debug:
                     write_pgm(a.debug, img, w, h, [p[1] for p in panels])
                 return 2
-            two = sorted([panels[0][1], panels[1][1]], key=lambda b: b[0])
-            native_box, capt_box = two[0], two[1]  # native counter is on the left
+            native_box, capt_box = picked
+            two = [native_box, capt_box]
             if a.debug:
                 write_pgm(a.debug, img, w, h, two)
             print(f"native clock panel   {native_box}\ncaptured clock panel {capt_box}")

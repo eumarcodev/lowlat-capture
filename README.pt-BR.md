@@ -26,6 +26,64 @@ Nada aqui substitui nem altera drivers do Windows.
 > próprios. O software é fornecido "como está", sem garantia (veja a [licença](LICENSE)). As
 > ferramentas de medição (`lowlat-probe`, `tools/usb-probe`) só leem e não alteram a placa.
 
+## Como eu conduzo o projeto: princípios de engenharia e o papel da IA
+
+A IA escreve boa parte do código e das análises deste projeto, mas nada aqui é feito no improviso.
+O problema, as metas, a arquitetura, os critérios de aceite e as regras de qualidade são meus, e a
+IA trabalha dentro deles. São as mesmas regras que aplico no meu trabalho profissional, e cada uma
+pode ser conferida no próprio repositório:
+
+1. **Medir antes de afirmar.** Um ganho só conta com medição real: antes e depois, no mesmo PC,
+   porta e configuração, com mediana e percentis (nunca um número solto) e sem o aquecimento. Quando
+   não há ganho mensurável, isso é relatado assim. O [CONTRIBUTING](CONTRIBUTING.md) exige
+   resultados antes/depois do `lowlat-probe`, e os registros brutos ficam em
+   [`docs/evidence/`](docs/evidence/), inclusive as tentativas que falharam (FW4.5 e FW4.5b).
+2. **Mais de um instrumento para o mesmo número.** O loopback mede a placa. O celular a 240 fps mede
+   a luz que sai da tela. O `lowlat-view` mede a si mesmo, e o PresentMon confirma o modo de
+   apresentação. Um instrumento novo só passa a valer depois de conferido contra a referência
+   física.
+3. **Portões antes de qualquer passo irreversível.** Antes de gravar a flash, nesta ordem:
+   - backup conferido por SHA-256;
+   - experimento volátil no hardware (o buffer único foi provado em RAM antes do FW4.5c);
+   - testes num simulador 8051;
+   - revisão independente por outro modelo, que recebe só o código e não as conclusões de quem o
+     escreveu;
+   - e, por fim, a minha aprovação de cada gravação.
+4. **Pronto só com evidência.** Nada é dado como concluído com algo pendente. O que não foi
+   verificado é dito com essas palavras (por exemplo, "a confirmar com o celular").
+5. **Genérico, não feito para a minha bancada.** As decisões em tempo de execução vêm do que o
+   sistema informa (suporte a tearing, saída de vídeo, taxa de atualização), não de valores fixos da
+   minha máquina. A placa de referência é um instrumento de medição. O que só foi testado nela está
+   escrito como tal, a começar pelo aviso no topo deste README.
+6. **Arquitetura com responsabilidades separadas e orçamento definido.**
+   - As ferramentas de medição só leem e nunca alteram a placa.
+   - A captura é uma biblioteca compartilhada pelo `lowlat-probe` e pelo `lowlat-view`.
+   - Cada saída tem um orçamento de atraso, e o [PLAN](docs/PLAN.md) traz as regras de seguir ou
+     parar de cada fase. Uma saída não pode somar mais de 1 ms (p50) à leitura crua da placa; o
+     visualizador soma 0,37 ms.
+7. **Processo de time, mesmo num projeto pessoal.**
+   - Git Flow (`develop` e `main`, uma branch por assunto, PRs pequenos) e Conventional Commits com
+     DCO.
+   - CI verde, C++20 com `/W4 /permissive-` e nenhum aviso.
+   - Testes unitários para a lógica que decide resultados (decodificação dos selos e do relógio,
+     gravador da flash, patches do firmware).
+   - Código e commits em inglês; documentação em português e em inglês.
+8. **Erros à vista.** Os erros da IA e como foram pegos estão listados em
+   [Modelos de IA usados e os erros que eles cometeram](#modelos-de-ia-usados-e-os-erros-que-eles-cometeram),
+   e não apagados do histórico.
+9. **Custo e continuidade.** Cada passo é validado antes de esperar por ele, porque um teste que não
+   começou não pode consumir horas de agente. O aprendizado de cada etapa (números, armadilhas,
+   procedimentos) vai para uma memória do projeto, o
+   [ai-memory](https://github.com/akitaonrails/ai-memory), para que qualquer sessão, de qualquer
+   agente, continue sem perder contexto.
+
+**Divisão do trabalho.**
+
+| Quem | O que faz |
+|---|---|
+| Eu | O problema e a meta (20–35 ms da HDMI até a tela), as decisões de arquitetura e de escopo, os critérios de aceite, as regras de processo, a aprovação de todo passo irreversível, o hardware e os testes físicos |
+| A IA | A pesquisa, a análise do firmware, a implementação, os testes, a execução das medições e o rascunho da documentação, sempre dentro dessas regras e com o resultado revisado antes de entrar no projeto |
+
 ## Placa de referência
 
 A placa usada em todos os testes, comprada no Mercado Livre:
@@ -34,6 +92,27 @@ O link é só uma referência: não vendo nada e não tenho relação com o vend
 mesmo produto pode vir com outro chip, então confira o seu: no Gerenciador de Dispositivos, a placa
 deve aparecer como "USB3 Video" com ID `USB\VID_345F&PID_2131` (MacroSilicon MS2131). Apesar do
 "4K" no anúncio, ela captura no máximo 1080p60 (aceita entrada 4K e reduz).
+
+### PC de referência e porta USB
+
+Todos os números deste README foram medidos neste PC:
+
+| Peça | O quê |
+|---|---|
+| Placa-mãe | Gigabyte B550M AORUS ELITE (BIOS FG) |
+| CPU | AMD Ryzen 7 5700X (8 núcleos, 16 threads) |
+| RAM | 32 GB DDR4 a 3600 MT/s (2 módulos) |
+| Placa de vídeo | AMD Radeon RX 9070 XT (driver 32.0.32029.2010) |
+| Monitor principal | Samsung QN90F de 43" (TV Neo QLED), 3840×2160 a 165 Hz, Modo Jogo ativado |
+| Entrada da placa | Saída DisplayPort da RX 9070 XT → cabo DP para HDMI → entrada HDMI da placa, 1920×1080 a 60 Hz |
+| Sistema | Windows 11 Pro Insider Preview, build 26320, só drivers do próprio Windows (`usbvideo.sys`), Frame Server no padrão do Windows |
+
+**A placa fica numa porta USB traseira ligada direto na CPU**: o controlador xHCI AMD do próprio
+Ryzen (`VEN_1022&DEV_149C`, ACPI `XHC0`, porta raiz 6), em SuperSpeed 5 Gbps. Não há chipset, hub,
+painel frontal nem controladora extra entre a placa e a CPU. Um hub ou um controlador mais lento
+acrescenta atraso e variação próprios, então só compare resultados na mesma porta. Use
+[`tools/usb-probe/`](tools/usb-probe/) para ver em qual controlador e porta a sua placa está, e a
+velocidade do link.
 
 ## O que já descobrimos
 
@@ -158,7 +237,8 @@ Detalhes: [FW4.3](docs/evidence/fw4-3-genlock-tuning-2026-11-28.md),
 | [`docs/evidence/`](docs/evidence/) | O que foi observado no PC de referência |
 | [`tools/usb-probe/`](tools/usb-probe/) | Lê os descritores USB/UVC da placa (somente leitura) |
 | [`tools/fw-probe/`](tools/fw-probe/) | Leitura de registradores e backup da flash do MS2131 pela HID |
-| [`src/probe/`](src/probe/) | `lowlat-probe`: gerador de quadros marcados + analisador da captura |
+| [`src/probe/`](src/probe/) | `lowlat-probe`: gerador de quadros marcados + analisador da captura; os backends de captura (`lowlat_capture`) |
+| [`src/viewer/`](src/viewer/) | `lowlat-view`: visualizador de baixa latência (flip model, tearing, apresenta assim que o quadro chega) que mede a si mesmo |
 
 ## Como compilar
 
@@ -173,7 +253,11 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-O executável fica em `build/release/src/probe/lowlat-probe.exe`. Para medir a sua placa, siga
+Os executáveis ficam em `build/release/src/probe/lowlat-probe.exe` e
+`build/release/src/viewer/lowlat-view.exe`. Para jogar pela placa com o menor atraso, rode
+`lowlat-view` (tela cheia no monitor principal; Esc fecha; `lowlat-view --help` mostra as opções).
+
+Para medir a sua placa, siga
 [docs/measurement.md](docs/measurement.md) (em inglês). O teste básico é ligar uma saída da placa de
 vídeo na entrada HDMI da placa de captura e rodar `lowlat-probe run --output 1`.
 
@@ -181,9 +265,11 @@ vídeo na entrada HDMI da placa de captura e rodar `lowlat-probe run --output 1`
 
 O roadmap completo está em [docs/ROADMAP.md](docs/ROADMAP.md). Em resumo:
 
-- **Agora:** testar o FW4.5c com um console de verdade (o PS5). Da HDMI até a luz na tela já são
-  46 ms com o FW4.5c; para chegar a 20–35 ms, o trabalho agora é do lado do PC (aplicativo,
-  composição do Windows e atualização do monitor).
+- **Agora:** testar o FW4.5c com um console de verdade (o PS5). Da HDMI até a luz na tela são
+  46 ms com o FW4.5c e o PushFPS. Com o nosso visualizador (`lowlat-view`), o lado do PC cai de
+  ~25 para ~3 ms: da HDMI até a luz na tela são **25 ms** (celular, mediana), dentro da meta de
+  20–35 ms ([evidência](docs/evidence/viewer-2026-11-28.md)). Depois vem o mesmo trabalho num fork do
+  PushFPS, com um PR para o projeto original.
 - **Depois, só se o projeto tiver adesão** da comunidade **e** o resultado na placa atual for bom no
   uso do dia a dia: comprar placas de vendedores diferentes (Mercado Livre, Shopee, AliExpress) e um
   gravador SPI para testar mais chips e firmwares, e fazer um aplicativo simples para quem não tem
@@ -236,8 +322,11 @@ O repositório `sandbox-pokhara/ms21xx-firmware-research`, citado no plano origi
 - **Python 3 (só a biblioteca padrão) + `ctypes`** com a API HID do Windows (`hid.dll`,
   `setupapi.dll`): leitura de registradores e backup da flash, sem instalar pacotes
   ([`tools/fw-probe/`](tools/fw-probe/)).
-- **[Claude Code](https://claude.com/claude-code)**, o agente de IA que conduziu a pesquisa, a
+- **[Claude Code](https://claude.com/claude-code)**, o agente de IA que executou a pesquisa, a
   análise e a documentação junto com o autor.
+- **[ai-memory](https://github.com/akitaonrails/ai-memory) 3.4.7**, de Fabio Akita: memória de longo
+  prazo do agente. Guarda as regras do projeto, os números medidos, as armadilhas e os procedimentos,
+  e faz a passagem de contexto de uma sessão para a próxima.
 
 ## Modelos de IA usados e os erros que eles cometeram
 

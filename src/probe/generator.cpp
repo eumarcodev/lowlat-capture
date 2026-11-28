@@ -387,9 +387,10 @@ void Generator::threadMain(GenOptions o)
         digits.clear();
         if (o.stamps) stamp::layout(frame, bw, bh, whites, blacks);
         if (o.clock) {
-            const int dw = bw / 16;
-            const int left = (bw - 9 * dw) / 2;
-            const int top = int(bh * 0.30);
+            const auto box = stamp::clockBox(bw, bh);
+            const int dw = box.digitWidth;
+            const int left = box.left;
+            const int top = box.top;
             panel.push_back({left - dw / 2, top - dw / 2, left + 9 * dw + dw / 2, top + 2 * dw + dw / 2});
             stamp::layoutDigits(uint64_t(predicted / 10'000) % 10'000'000, 7, left, top, dw, digits);
             // Frame number, smaller, under the clock.
