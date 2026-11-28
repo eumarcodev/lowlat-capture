@@ -220,7 +220,8 @@ Status 2026-11-28: FW1 done (HID works on PID 2131, flash backed up, build `Apr 
 trims htotal toward the USB rate, never the input; [evidence](evidence/fw2-analysis-2026-11-28.md)).
 FW3 phase sweep go: best phase ~35 ms vs ~41 ms mean, ~5–6 ms possible gain. PC-side phase hold
 (loopback only, htotal knob): mean 38.8 ms, p95 44 ms, 1.7–2.7 slips/min; stable floor ~36.5 ms
-([evidence](evidence/fw3-phase-sweep-2026-11-28.md)). A genlock that helps a console needs FW4.
+([evidence](evidence/fw3-phase-sweep-2026-11-28.md)). A genlock that helps a console needs FW4:
+step-by-step plan with gates in [fw4-plan.md](fw4-plan.md).
 
 Scope note: the card exposes the same UVC interface as many MS2130/MS2131 sticks, so the tools
 should work for other cheap UVC cards; a "report your card" issue template collects
