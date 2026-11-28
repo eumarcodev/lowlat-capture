@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 using Microsoft::WRL::ComPtr;
@@ -251,7 +252,13 @@ void Generator::threadMain(GenOptions o)
         DXGI_MODE_DESC want{};
         want.Width = UINT(o.width);
         want.Height = UINT(o.height);
-        want.RefreshRate = {UINT(o.refreshHz), 1};
+        // NTSC-style rates (59.94, 29.97, 119.88) are N*1000/1001.
+        const double ntsc = o.refreshHz * 1001.0 / 1000.0;
+        if (std::abs(ntsc - std::round(ntsc)) < 0.01 && std::abs(o.refreshHz - std::round(o.refreshHz)) > 0.01) {
+            want.RefreshRate = {UINT(std::round(ntsc)) * 1000, 1001};
+        } else {
+            want.RefreshRate = {UINT(std::round(o.refreshHz * 1000.0)), 1000};
+        }
         want.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         DXGI_MODE_DESC got{};
         hr = output->FindClosestMatchingMode(&want, &got, device.Get());

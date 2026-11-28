@@ -54,8 +54,8 @@ int main()
             const Image img = render(v, s[0], s[1]);
             const auto top = decodeBand(img, img.w, img.h, kTopBand);
             const auto bottom = decodeBand(img, img.w, img.h, kBottomBand);
-            CHECK(top && *top == v);
-            CHECK(bottom && *bottom == v);
+            CHECK(top && *top == (v & kValueMask));
+            CHECK(bottom && *bottom == (v & kValueMask));
         }
     }
 
@@ -85,6 +85,22 @@ int main()
             }
         CHECK(!decodeBand(img, 1920, 1080, kTopBand).has_value());
         CHECK(decodeBand(img, 1920, 1080, kBottomBand) == 0x00ABCDEFu);
+    }
+
+    // Random pictures almost never pass the 16-bit check (the CRC-8 version let
+    // about 1 in 256 damaged stamps through as a wrong frame number).
+    {
+        uint32_t seed = 12345;
+        int passed = 0;
+        for (int n = 0; n < 2000; ++n) {
+            Image img(480, 270);
+            for (auto& p : img.y) {
+                seed = seed * 1664525u + 1013904223u;
+                p = (seed >> 24) > 127 ? 235 : 16;
+            }
+            if (decodeBand(img, img.w, img.h, kTopBand)) ++passed;
+        }
+        CHECK(passed <= 1);
     }
 
     // A flat picture (no stamp, e.g. a game) is rejected.

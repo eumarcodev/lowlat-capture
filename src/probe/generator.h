@@ -29,7 +29,7 @@ struct GenOptions {
     int output = 0;
     int width = 1920;
     int height = 1080;
-    int refreshHz = 60;
+    double refreshHz = 60.0;  // 59.94 and 29.97 map to the NTSC rationals (60000/1001)
     bool exclusive = true;  // exclusive fullscreen with a mode switch; false = borderless window
     bool stamps = true;     // draw the machine-readable stamps
     bool clock = true;      // draw the predicted display time in ms (for the phone test)

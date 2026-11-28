@@ -5,6 +5,22 @@ versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-27
+
+### Added
+
+- `--gen-hz` accepts fractional rates (59.94 maps to 60000/1001).
+- `docs/tuning.md` and `docs/evidence/tuning-matrix-2026-11-27.md`: API, format, 59.94 vs 60 Hz,
+  2160p input and Frame Server mode measured. None changes the ~41 ms average; 60.000 Hz input
+  gives the fewest stutters.
+- README: what 60 Hz vs 59.94 Hz means for capture.
+
+### Fixed
+
+- The top stamp moved below GPU/launcher overlay toasts, which hid it for ~5 s after each fullscreen
+  switch. Stamps now use a 24-bit counter with CRC-16 (no more false matches), impossible latencies
+  are rejected, and unreadable captures are no longer counted as skipped frames.
+
 ## [0.2.0] - 2026-11-27
 
 ### Added

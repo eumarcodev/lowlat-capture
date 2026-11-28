@@ -19,7 +19,7 @@ using namespace lowlat;
 
 namespace {
 
-constexpr char kVersion[] = "0.2.0";
+constexpr char kVersion[] = "0.3.0";
 
 void usage()
 {
@@ -61,7 +61,8 @@ struct Args {
     int output = -1;
     CaptureOptions cap;
     std::string backend = "mf";
-    int genW = 1920, genH = 1080, genHz = 60;
+    int genW = 1920, genH = 1080;
+    double genHz = 60.0;
     bool windowed = false;
     bool force = false;
     double seconds = 180;
@@ -103,7 +104,7 @@ bool parseArgs(int argc, char** argv, Args& a)
         } else if (k == "--fps") a.cap.fps = std::stoi(next());
         else if (k == "--gen-size") {
             if (!parseSize(next(), a.genW, a.genH)) return false;
-        } else if (k == "--gen-hz") a.genHz = std::stoi(next());
+        } else if (k == "--gen-hz") a.genHz = std::stod(next());
         else if (k == "--windowed") a.windowed = true;
         else if (k == "--force") a.force = true;
         else if (k == "--seconds") a.seconds = std::stod(next());
