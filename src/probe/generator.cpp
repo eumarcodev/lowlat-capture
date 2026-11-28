@@ -217,8 +217,13 @@ void Generator::threadMain(GenOptions o)
 
     RECT r = od.DesktopCoordinates;
     if (!o.exclusive && o.windowScale > 0.0 && o.windowScale < 1.0) {
+        const LONG fullH = r.bottom - r.top;
         r.right = r.left + LONG((r.right - r.left) * o.windowScale);
-        r.bottom = r.top + LONG((r.bottom - r.top) * o.windowScale);
+        if (o.windowBottom) {
+            r.top = r.bottom - LONG(fullH * o.windowScale);
+        } else {
+            r.bottom = r.top + LONG(fullH * o.windowScale);
+        }
     }
     HWND hwnd = CreateWindowExW(WS_EX_TOPMOST, kWindowClass, L"lowlat-probe", WS_POPUP | WS_VISIBLE, r.left, r.top,
                                 r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
