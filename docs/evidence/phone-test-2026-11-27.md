@@ -14,7 +14,7 @@ Videos read automatically with `tools/phone-reader/read_clocks.py`.
 |---|---|---|---|---|---|
 | A: PushFPS windowed (right half), counter top-left | 60 s | 12,349 of 14,560 | **62 ms** | 49 | 76 |
 | B: PushFPS fullscreen, small counter (30 %) bottom-left on top of it | 51 s | 10,333 of 12,192 | **66 ms** | 53 | 78 |
-| C: as A, frame generation 2x on (60 -> 120 fps) | 40 s | 5,293 of 9,712 | **72 ms** | 60 | 92 |
+| C: as A, frame generation 2x on (FSR 4 ML, RX 9000; 60 -> 120 fps) | 40 s | 5,293 of 9,712 | **72 ms** | 60 | 92 |
 
 The 5-second means move by up to ~16 ms within each video (A 57-72, B 55-79, C 67-83): the capture
 card's phase drift (up to one frame, see [baseline](baseline-2026-11-27.md)) is as large as the
