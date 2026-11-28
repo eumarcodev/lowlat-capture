@@ -48,6 +48,20 @@ void decodeStamps(const LumaView& view, CapturedFrame& frame)
     frame.bottom = stamp::decodeBand(view, view.width, view.height, stamp::kBottomBand);
 }
 
+bool writePgm(const LumaView& view, const std::string& path)
+{
+    FILE* f = nullptr;
+    if (fopen_s(&f, path.c_str(), "wb") != 0 || !f) return false;
+    std::fprintf(f, "P5\n%d %d\n255\n", view.width, view.height);
+    std::vector<uint8_t> row(size_t(view.width));
+    for (int y = 0; y < view.height; ++y) {
+        for (int x = 0; x < view.width; ++x) row[size_t(x)] = uint8_t(view(x, y));
+        std::fwrite(row.data(), 1, row.size(), f);
+    }
+    std::fclose(f);
+    return true;
+}
+
 namespace {
 
 // System QPC time (100 ns) at which the driver captured the sample. Defined in
@@ -269,7 +283,11 @@ private:
                     BYTE* p = nullptr;
                     LONG pitch = 0;
                     if (SUCCEEDED(buffer.As(&buffer2d)) && SUCCEEDED(buffer2d->Lock2D(&p, &pitch))) {
-                        decodeStamps({p, int(pitch), options_.width, options_.height, layout_}, f);
+                        const LumaView view{p, int(pitch), options_.width, options_.height, layout_};
+                        decodeStamps(view, f);
+                        if (!f.top && f.bottom && !snapshotDone_ && !options_.snapshotPath.empty()) {
+                            snapshotDone_ = writePgm(view, options_.snapshotPath);
+                        }
                         buffer2d->Unlock2D();
                     } else {
                         DWORD maxLen = 0, len = 0;
@@ -296,6 +314,7 @@ private:
     std::string describe_;
     PixelLayout layout_ = PixelLayout::Yuy2;
     int defaultStride_ = 0;
+    bool snapshotDone_ = false;
     std::thread thread_;
     std::atomic<bool> stop_{false};
 };

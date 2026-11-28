@@ -51,7 +51,8 @@ void usage()
         "  --seconds S         measured duration                      (default 30)\n"
         "  --warmup S          seconds discarded at the start         (default 2)\n"
         "  --label TEXT        added to the result file names\n"
-        "  --out DIR           result folder                          (default results)\n",
+        "  --out DIR           result folder                          (default results)\n"
+        "  --snapshot FILE     save the first frame with an unreadable top stamp (PGM, mf only)\n",
         kVersion);
 }
 
@@ -109,6 +110,7 @@ bool parseArgs(int argc, char** argv, Args& a)
         else if (k == "--warmup") a.warmup = std::stod(next());
         else if (k == "--label") a.label = next();
         else if (k == "--out") a.out = next();
+        else if (k == "--snapshot") a.cap.snapshotPath = next();
         else if (k == "-h" || k == "--help") return false;
         else {
             std::fprintf(stderr, "error: unknown option %s\n", k.c_str());

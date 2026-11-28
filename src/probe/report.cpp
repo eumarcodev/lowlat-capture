@@ -31,11 +31,11 @@ std::string jsonEscape(const std::string& s)
 
 std::string statsJson(const Stats& s)
 {
-    char buf[256];
+    char buf[320];
     std::snprintf(buf, sizeof(buf),
-                  "{\"count\": %zu, \"min\": %.3f, \"p50\": %.3f, \"p95\": %.3f, \"p99\": %.3f, \"max\": %.3f, "
-                  "\"mean\": %.3f, \"stdev\": %.3f}",
-                  s.count, s.min, s.p50, s.p95, s.p99, s.max, s.mean, s.stdev);
+                  "{\"count\": %zu, \"min\": %.3f, \"p5\": %.3f, \"p50\": %.3f, \"p95\": %.3f, \"p99\": %.3f, "
+                  "\"max\": %.3f, \"mean\": %.3f, \"stdev\": %.3f}",
+                  s.count, s.min, s.p5, s.p50, s.p95, s.p99, s.max, s.mean, s.stdev);
     return buf;
 }
 
@@ -45,8 +45,8 @@ void printStats(const char* name, const Stats& s)
         std::printf("  %-26s n/a\n", name);
         return;
     }
-    std::printf("  %-26s p50 %7.2f  p95 %7.2f  p99 %7.2f  min %7.2f  max %7.2f  sd %5.2f ms  (n=%zu)\n", name, s.p50,
-                s.p95, s.p99, s.min, s.max, s.stdev, s.count);
+    std::printf("  %-24s mean %6.2f  p5 %6.2f  p50 %6.2f  p95 %6.2f  p99 %6.2f  min %6.2f  max %6.2f ms (n=%zu)\n",
+                name, s.mean, s.p5, s.p50, s.p95, s.p99, s.min, s.max, s.count);
 }
 
 std::string metaJson(const RunMeta& m)
@@ -83,6 +83,7 @@ Stats computeStats(std::vector<double> v)
     };
     s.min = v.front();
     s.max = v.back();
+    s.p5 = pct(5);
     s.p50 = pct(50);
     s.p95 = pct(95);
     s.p99 = pct(99);
@@ -161,6 +162,11 @@ int reportRun(const RunMeta& meta, const std::vector<DisplayRecord>& display, co
                 meta.frameServer.c_str());
     std::printf("  frames    : %zu captured, %zu stamps read, %zu matched, %zu repeated, %zu skipped, %zu torn (top != bottom)\n",
                 total, decoded, matched, repeats, drops, torn);
+    if (meta.seconds > 0) {
+        std::printf("  slips     : %.1f per minute (repeated + skipped). Each slip can move the latency by up to one\n"
+                    "              frame: the card's output clock is not locked to its input. Compare runs by mean.\n",
+                    double(repeats + drops) / (meta.seconds / 60.0));
+    }
     printStats("display -> app (top)", sLat);
     printStats("display -> app (bottom)", sBot);
     printStats("display -> driver", sDev);

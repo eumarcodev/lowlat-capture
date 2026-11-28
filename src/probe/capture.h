@@ -25,6 +25,7 @@ struct CaptureOptions {
     int height = 1080;
     int fps = 60;
     bool decodeStamps = true;
+    std::string snapshotPath;  // if set: save the luma of the first frame whose top stamp fails (PGM)
 };
 
 using FrameSink = std::function<void(const CapturedFrame&)>;
@@ -71,6 +72,9 @@ struct LumaView {
 };
 
 void decodeStamps(const LumaView& view, CapturedFrame& frame);
+
+// Writes the luma plane as a binary PGM image (for diagnosing unreadable stamps).
+bool writePgm(const LumaView& view, const std::string& path);
 
 std::string narrowUtf8(const std::wstring& w);
 bool containsNoCase(const std::wstring& haystack, const std::wstring& needle);

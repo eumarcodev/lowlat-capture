@@ -26,7 +26,7 @@ struct RunMeta {
 
 struct Stats {
     size_t count = 0;
-    double min = 0, p50 = 0, p95 = 0, p99 = 0, max = 0, mean = 0, stdev = 0;
+    double min = 0, p5 = 0, p50 = 0, p95 = 0, p99 = 0, max = 0, mean = 0, stdev = 0;
 };
 
 Stats computeStats(std::vector<double> values);
