@@ -6,8 +6,26 @@ Measure and reduce the delay of USB (UVC) HDMI capture cards on Windows, so a co
 on the PC monitor through the capture card. First target: MacroSilicon MS2131-class cards
 (`USB\VID_345F&PID_2131`, "USB3 Video") feeding OBS Studio, Veyra and PushFPS.
 
-> Status: early. The measurement tool (`lowlat-probe`) is being built. Nothing here replaces or
-> modifies Windows drivers.
+> Status: the measurement tool (`lowlat-probe`) works; firmware research is in progress. Nothing
+> here replaces or modifies Windows drivers.
+
+> **⚠️ Warning: use at your own risk.** The firmware tools (`tools/fw-probe/`) read and can **write**
+> the card's memory. Misuse, a wrong image or an interrupted write can **brick the card for good**.
+> Everything here was tested on **one single card**, the reference card below, with one firmware
+> build (`Apr 09 2025`), and on no other. Cards with the same chip can have other firmware or other
+> hardware. The author **takes no responsibility** for any damage, lost card or other loss: anyone
+> using these tools does so at their own risk. The software is provided "as is", without warranty
+> (see the [licence](LICENSE)). The measurement tools (`lowlat-probe`, `tools/usb-probe`) only read
+> and never change the card.
+
+## Reference card
+
+The card used in every test, bought on Mercado Livre (Brazil):
+[Placa de Captura 4K USB 3.0 HD 60 fps Full HD 1080p, 8x Tech, black](https://produto.mercadolivre.com.br/MLB-5724926550-placa-de-captura-4k-usb-30-hd-60-fps-full-hd-1080p-8x-tech-preto-_JM).
+The link is only a reference: I sell nothing and have no relation with the seller. Listings change
+and the same product can ship with another chip, so check yours: in Device Manager it should show
+as "USB3 Video" with ID `USB\VID_345F&PID_2131` (MacroSilicon MS2131). Despite the "4K" in the
+listing, it captures at most 1080p60 (it accepts a 4K input and scales it down).
 
 ## What is in the repository
 

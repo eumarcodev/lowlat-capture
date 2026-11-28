@@ -17,6 +17,24 @@ brasileira, e todo o resultado é aberto.
 
 Nada aqui substitui nem altera drivers do Windows.
 
+> **⚠️ Aviso: use por sua conta e risco.** As ferramentas de firmware (`tools/fw-probe/`) leem e
+> podem **gravar** a memória da placa. O mau uso, uma imagem errada ou uma gravação interrompida pode
+> **inutilizar a placa de vez**. Tudo aqui foi testado em **uma única placa**, a de referência
+> abaixo, com um único build de firmware (`Apr 09 2025`), e em nenhuma outra. Placas com o mesmo
+> chip podem ter outro firmware ou outro hardware. O autor **não se responsabiliza** por nenhum dano,
+> perda da placa ou qualquer outro prejuízo: quem usar estas ferramentas faz isso por conta e risco
+> próprios. O software é fornecido "como está", sem garantia (veja a [licença](LICENSE)). As
+> ferramentas de medição (`lowlat-probe`, `tools/usb-probe`) só leem e não alteram a placa.
+
+## Placa de referência
+
+A placa usada em todos os testes, comprada no Mercado Livre:
+[Placa de Captura 4K USB 3.0 HD 60 fps Full HD 1080p, 8x Tech, preta](https://produto.mercadolivre.com.br/MLB-5724926550-placa-de-captura-4k-usb-30-hd-60-fps-full-hd-1080p-8x-tech-preto-_JM).
+O link é só uma referência: não vendo nada e não tenho relação com o vendedor. Anúncios mudam e o
+mesmo produto pode vir com outro chip, então confira o seu: no Gerenciador de Dispositivos, a placa
+deve aparecer como "USB3 Video" com ID `USB\VID_345F&PID_2131` (MacroSilicon MS2131). Apesar do
+"4K" no anúncio, ela captura no máximo 1080p60 (aceita entrada 4K e reduz).
+
 ## O que já descobrimos
 
 Na placa de referência (MS2131, firmware `Apr 09 2025`):
@@ -81,7 +99,8 @@ Detalhes em [docs/evidence/fw1-research-2026-11-28.md](docs/evidence/fw1-researc
 regras de cada etapa estão em [docs/PLAN.md](docs/PLAN.md).
 
 > **Atenção:** gravar firmware pode inutilizar a placa. Não grave nada sem um backup verificado, e
-> só use imagens feitas para o build exato do seu firmware.
+> só use imagens feitas para o build exato do seu firmware. Testado em uma única placa; use por sua
+> conta e risco (veja o aviso no topo).
 
 ## O que tem no repositório
 
