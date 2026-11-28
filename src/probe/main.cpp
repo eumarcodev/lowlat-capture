@@ -19,7 +19,7 @@ using namespace lowlat;
 
 namespace {
 
-constexpr char kVersion[] = "0.2.0";
+constexpr char kVersion[] = "0.3.0";
 
 void usage()
 {

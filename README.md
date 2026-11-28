@@ -13,6 +13,7 @@ on the PC monitor through the capture card. First target: MacroSilicon MS2131-cl
 |---|---|
 | [`docs/PLAN.md`](docs/PLAN.md) | Project plan: findings, method, phases, go/no-go rules |
 | [`docs/measurement.md`](docs/measurement.md) | How to measure capture latency with `lowlat-probe` |
+| [`docs/tuning.md`](docs/tuning.md) | Which settings matter, with measured effects |
 | [`docs/evidence/`](docs/evidence/) | What was observed on the reference PC |
 | [`tools/usb-probe/`](tools/usb-probe/) | Dump a card's USB/UVC descriptors (read-only, no driver changes) |
 | [`src/probe/`](src/probe/) | `lowlat-probe`: frame-stamp generator + capture analyser |
@@ -36,6 +37,10 @@ drop a frame each time the two clocks drift a whole frame apart. At that moment:
 So the source rate closest to the card's own clock gives the fewest stutters and the steadiest
 latency. `lowlat-probe run --gen-hz 59.94` and `--gen-hz 60` measure both on your card; the
 `slips` line in the summary counts the repeats and drops per minute.
+
+Measured on the MS2131-class reference card: **60.000 Hz input gave 2.7 slips per minute, 59.94 Hz
+gave 5.7–14.7**, with the same average delay. This card's own clock is closer to 60.000 Hz, so a
+source set to exactly 60 Hz stutters least. See [docs/tuning.md](docs/tuning.md).
 
 ## Build
 
