@@ -34,6 +34,10 @@ public class ExportMs213x extends GhidraScript {
             if (t >= 0x30 && t < size) calls.merge(t, 1, Integer::sum);
         }
         for (Map.Entry<Long, Integer> e : calls.entrySet()) if (e.getValue() >= 2) seeds.add(e.getKey());
+        // Extra seeds (hex, separated by + or comma; cmd.exe splits commas) as the second script argument, e.g. switch-table targets.
+        if (getScriptArgs().length > 1) {
+            for (String s : getScriptArgs()[1].split("[,+]")) seeds.add(Long.parseLong(s.trim(), 16));
+        }
 
         for (long s : seeds) {
             Address a = code.getAddress(s);
