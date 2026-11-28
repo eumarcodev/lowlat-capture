@@ -1,0 +1,378 @@
+"""Closed-loop simulator tests for the FW4.2 genlock routine (stdlib unittest, no card needed).
+
+Runs the routine's real bytes (patch_genlock.build_routine) on sim8051.CPU once per simulated
+main-loop pass, against a model of the card: HDMI input frames toggle 0xE160 bit 0, output frames
+add 0x68 to 0xF1AC, and the output frame period follows the htotal written with strobe 0xF620.
+
+Checks on every call: returns (bounded instruction count), tail-jumps to 0xb525 exactly once,
+restores SP/B/PSW and leaves IRAM alone, writes only the allowed XDATA addresses, writes htotal only
+when it changes and only within base +- step.
+
+Usage: python -I test_genlock.py [-v]
+Image tests (hook site, checksums) also run when the stock backup is present in fw-backup/.
+"""
+import os
+import random
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import patch_genlock as pg  # noqa: E402
+from sim8051 import CPU, Halt  # noqa: E402
+
+BASE_H = 2370
+OUT_HZ_AT_BASE = 60.0
+MAX_STEPS = 5000          # far above the longest path (~700 instructions)
+
+
+class Card:
+    """Model of the card around the routine. Times in seconds."""
+
+    def __init__(self, passes_per_s=2000, in_hz=60.0, jitter=0.0, phase_ms=5.0, seed=1,
+                 toggle_prob=1.0, step=3, enabled=True, target_frac=0.3, dead_passes=1):
+        self.rng = random.Random(seed)
+        routine, labels = pg.build_routine(pg.STOCK_CODE_LEN)
+        code = bytearray(0x10000)
+        code[pg.STOCK_CODE_LEN:pg.STOCK_CODE_LEN + len(routine)] = routine
+        code[pg.B525] = 0x22                      # stand-in for the stock 0xb525: RET
+        self.cpu = cpu = CPU(code)
+        self.entry = labels["genlock"]
+        self.b525_hits = 0
+        cpu.pc_hooks[pg.B525] = self._b525
+        cpu.sfr[0x81] = 0x60                      # SP somewhere in the main-loop range
+        cpu.sfr[0xD0] = 0x00
+        cpu.sfr[0xF0] = 0x3C
+        for i in range(0x80):
+            cpu.iram[i] = self.rng.randrange(256)
+        cpu.iram[pg.IRAM_FMT], cpu.iram[pg.IRAM_FPS] = 2, 60
+        x = cpu.x
+        for i in range(pg.S, pg.STATE_END):          # power-on RAM is random (FW4.0 RAM check)
+            x[i] = self.rng.randrange(256)
+        x[pg.BASE], x[pg.BASE + 1] = BASE_H >> 8, BASE_H & 0xFF
+        x[pg.HT_LO], x[pg.HT_HI] = BASE_H & 0xFF, BASE_H >> 8
+        x[pg.IN_W:pg.IN_W + 4] = bytes([0x07, 0x80, 0x04, 0x38])
+        x[pg.IN_RATE], x[pg.IN_RATE + 1] = divmod(int(round(in_hz * 100)), 256)
+        cpu.xread_hooks[pg.E160] = lambda: self.e160
+        cpu.xread_hooks[pg.F1AC] = lambda: self.f1ac
+        cpu.xwrite_hooks[pg.STROBE] = self._strobe
+        self.p = passes_per_s
+        self.jitter = jitter
+        self.t = 0.0
+        self.in_hz = in_hz
+        self.in_t0 = 0.0
+        self.toggle_prob = toggle_prob
+        self.frozen_input = False
+        self.frozen_output = False
+        self.e160 = 0
+        self.in_frames = 0
+        self.f1ac = 0
+        self.out_pos = 1.0 - phase_ms / 1000 * OUT_HZ_AT_BASE  # output edge phase_ms after input edge
+        self.h = BASE_H
+        self.strobes = []                         # (t, htotal)
+        self.max_steps = 0
+        # first pass initializes the state block (random RAM -> signature missing)
+        self.run_pass()
+        assert self.cpu.x[pg.EN] == 0, "init must leave the routine disabled"
+        period = passes_per_s / in_hz
+        self.set16(pg.PERIOD, int(round(period)))
+        self.set16(pg.HALF, int(round(period / 2)))
+        self.set16(pg.MAXGAP, int(round(period * 1.5)))
+        self.set16(pg.TARGET, int(round(period * target_frac)))
+        self.set16(pg.DEAD, dead_passes)
+        x[pg.STEP] = step
+        x[pg.EN] = 0xA5 if enabled else 0
+
+    def set16(self, addr, v):
+        self.cpu.x[addr], self.cpu.x[addr + 1] = v >> 8, v & 0xFF
+
+    def get16(self, addr):
+        return (self.cpu.x[addr] << 8) | self.cpu.x[addr + 1]
+
+    def _b525(self, cpu):
+        self.b525_hits += 1
+
+    def _strobe(self, v):
+        if v & 1:
+            self.h = self.cpu.x[pg.HT_LO] | (self.cpu.x[pg.HT_HI] << 8)
+            self.strobes.append((self.t, self.h))
+
+    def phase_ms(self):
+        """True phase: time from the last input edge to the last output edge, in ms."""
+        tin = 1.0 / self.in_hz
+        last_in = self.in_t0 + int((self.t - self.in_t0) / tin) * tin
+        frac = self.out_pos - int(self.out_pos)
+        tout = (self.h / BASE_H) / OUT_HZ_AT_BASE
+        last_out = self.t - frac * tout
+        return ((last_out - last_in) % tin) * 1000
+
+    def advance(self, dt):
+        tin = 1.0 / self.in_hz
+        new_t = self.t + dt
+        if not self.frozen_input:
+            frames = int((new_t - self.in_t0) / tin)
+            while self.in_frames < frames:
+                self.in_frames += 1
+                if self.rng.random() < self.toggle_prob:
+                    self.e160 ^= 1
+        else:
+            self.in_t0 = new_t  # keep phase_ms() meaningful; no edges
+        if not self.frozen_output:
+            tout = (self.h / BASE_H) / OUT_HZ_AT_BASE
+            before = int(self.out_pos)
+            self.out_pos += dt / tout
+            for _ in range(int(self.out_pos) - before):
+                self.f1ac = (self.f1ac + 0x68) & 0xFF
+        self.t = new_t
+
+    def run_pass(self):
+        cpu = self.cpu
+        sp, b, psw = cpu.sp, cpu.sfr[0xF0], cpu.sfr[0xD0] & 0xFE
+        iram = bytes(cpu.iram[:sp + 1])
+        cpu.xwrites.clear()
+        hits = self.b525_hits
+        prev_h = self.h
+        n = cpu.call(self.entry, max_steps=MAX_STEPS)
+        self.max_steps = max(self.max_steps, n)
+        assert self.b525_hits == hits + 1, "0xb525 not reached exactly once"
+        assert (cpu.sp, cpu.sfr[0xF0], cpu.sfr[0xD0] & 0xFE) == (sp, b, psw), "registers not restored"
+        assert bytes(cpu.iram[:sp + 1]) == iram, "IRAM below SP changed"
+        bad = [hex(a) for a, _ in cpu.xwrites if a not in pg.WRITABLE]
+        assert not bad, f"write outside the allowed set: {bad}"
+        strobed = [a for a, v in cpu.xwrites if a == pg.STROBE]
+        assert len(strobed) <= 1
+        if strobed:
+            assert self.h != prev_h, f"htotal rewritten with the same value {self.h}"
+            step = cpu.x[pg.STEP] & 7
+            base = self.get16(pg.BASE)
+            assert base - step <= self.h <= base + step, f"htotal {self.h} outside base+-{step}"
+        return cpu.xwrites
+
+    def run(self, seconds):
+        end = self.t + seconds
+        while self.t < end:
+            dt = 1.0 / self.p
+            if self.jitter:
+                dt *= 1 + self.jitter * (2 * self.rng.random() - 1)
+            self.advance(dt)
+            self.run_pass()
+
+    def target_ms(self):
+        return self.get16(pg.TARGET) / self.p * 1000
+
+    def phase_err_ms(self):
+        tin = 1000.0 / self.in_hz
+        e = (self.phase_ms() - self.target_ms()) % tin
+        return e - tin if e > tin / 2 else e
+
+
+class CpuTests(unittest.TestCase):
+    def run_bytes(self, prog, setup=None):
+        code = bytearray(0x10000)
+        code[0x100:0x101 + len(prog)] = bytes(prog) + b"\x22"
+        c = CPU(code)
+        if setup:
+            setup(c)
+        c.call(0x100)
+        return c
+
+    def test_subb_borrow_and_add_carry(self):
+        c = self.run_bytes([0x74, 0x10, 0xC3, 0x94, 0x20])         # 0x10 - 0x20
+        self.assertEqual((c.a, c.cy), (0xF0, 1))
+        c = self.run_bytes([0x74, 0xF0, 0x24, 0x20])               # 0xF0 + 0x20
+        self.assertEqual((c.a, c.cy), (0x10, 1))
+        c = self.run_bytes([0x74, 0x01, 0xD3, 0x34, 0x00])         # 1 + 0 + C
+        self.assertEqual((c.a, c.cy), (0x02, 0))
+
+    def test_movx_cjne_djnz(self):
+        # write 0x42 to 0x5C10, read back, loop 5 times on R7
+        prog = [0x90, 0x5C, 0x10, 0x74, 0x42, 0xF0, 0xE4, 0xE0, 0x7F, 0x05, 0x04, 0xDF, 0xFD]
+        c = self.run_bytes(prog)
+        self.assertEqual(c.x[0x5C10], 0x42)
+        self.assertEqual(c.a, 0x47)
+        prog = [0x74, 0x05, 0xB4, 0x06, 0x02, 0x74, 0x99, 0x00]    # cjne taken: skips mov a,#99
+        c = self.run_bytes(prog)
+        self.assertEqual((c.a, c.cy), (0x05, 1))
+
+    def test_push_pop_mov_dir_dir(self):
+        prog = [0x75, 0xF0, 0x33, 0xC0, 0xF0, 0x75, 0xF0, 0x00, 0xD0, 0xF0, 0x85, 0xF0, 0x82]
+        c = self.run_bytes(prog)
+        self.assertEqual((c.sfr[0xF0], c.sfr[0x82]), (0x33, 0x33))
+
+
+class GenlockTests(unittest.TestCase):
+    def test_disabled_does_nothing(self):
+        card = Card(enabled=False)
+        writes = []
+        for _ in range(3000):
+            card.advance(1 / card.p)
+            writes += card.run_pass()
+        self.assertEqual(writes, [])
+        self.assertEqual(card.strobes, [])
+
+    def test_init_from_random_ram_is_disabled(self):
+        for seed in range(20):
+            card = Card(seed=seed, enabled=False)
+            self.assertEqual(card.cpu.x[pg.SIG:pg.SIG + 3], b"GL\x01")
+            self.assertEqual(card.cpu.x[pg.EN], 0)
+
+    def test_wrong_mode_does_nothing(self):
+        cases = {
+            "fps30": lambda x, i: i.__setitem__(pg.IRAM_FPS, 30),
+            "mjpeg": lambda x, i: i.__setitem__(pg.IRAM_FMT, 1),
+            "720p": lambda x, i: x.__setitem__(pg.IN_H + 1, 0xD0),
+            "50Hz": lambda x, i: x.__setitem__(pg.IN_RATE, 0x13),
+            "bad base": lambda x, i: x.__setitem__(pg.BASE, 0x08),
+            "enable 0x01": lambda x, i: x.__setitem__(pg.EN, 0x01),
+        }
+        for name, change in cases.items():
+            card = Card(in_hz=59.94, phase_ms=8)
+            change(card.cpu.x, card.cpu.iram)
+            card.run(1.0)
+            self.assertEqual(card.strobes, [], name)
+
+    def test_locked_holds_with_few_writes(self):
+        card = Card(in_hz=60.0, phase_ms=5.0, target_frac=0.3)  # target 5.0 ms at 60 Hz
+        card.run(3.0)
+        self.assertLess(abs(card.phase_err_ms()), 1.5)
+        self.assertLessEqual(len(card.strobes), 20)
+
+    def _converges(self, in_hz, step, seconds=4.0, **kw):
+        card = Card(in_hz=in_hz, step=step, phase_ms=8.0, target_frac=0.3, **kw)
+        start = abs(card.phase_err_ms())
+        card.run(seconds)
+        errs = []
+        for _ in range(20):
+            card.run(0.05)
+            errs.append(abs(card.phase_err_ms()))
+        return card, start, max(errs)
+
+    def test_drift_5994_converges_and_holds(self):
+        card, start, err = self._converges(59.94, step=7)
+        self.assertGreater(start, 2.0)
+        self.assertLess(err, 1.5, f"start {start:.2f} ms, end {err:.2f} ms")
+        self.assertLess(len(card.strobes), 400)
+
+    def test_drift_6006_converges_and_holds(self):
+        card, start, err = self._converges(60.06, step=7)
+        self.assertLess(err, 1.5, f"start {start:.2f} ms, end {err:.2f} ms")
+
+    def test_jitter_and_fast_loop(self):
+        card, start, err = self._converges(59.94, step=7, jitter=0.5, passes_per_s=5000, seconds=3.0)
+        self.assertLess(err, 1.5, f"start {start:.2f} ms, end {err:.2f} ms")
+
+    def test_step1_cannot_cover_5994(self):
+        # Documents the plan's open question: +-1 pixel (0.042 %) is less than 59.94 vs 60 (0.1 %).
+        card = Card(in_hz=59.94, step=1, phase_ms=5.0, target_frac=0.3)
+        card.run(4.0)
+        self.assertGreater(abs(card.phase_err_ms()), 1.5)
+
+    def test_frozen_input_returns_to_base(self):
+        card, _, _ = self._converges(59.94, step=7, seconds=2.0)
+        card.frozen_input = True
+        nign = card.get16(pg.NIGN)
+        card.run(1.0)
+        self.assertEqual(card.h, BASE_H)
+        self.assertGreater(card.get16(pg.NIGN), nign + 30)
+        writes_after = [s for s in card.strobes if s[0] > card.t - 0.9]
+        self.assertEqual(writes_after, [], "htotal rewritten while the input is frozen")
+
+    def test_sparse_input_toggles(self):
+        card = Card(in_hz=59.94, step=7, phase_ms=8.0, toggle_prob=0.6)
+        card.run(3.0)
+        phases = [card.get16(pg.LOG + 2 * i) for i in range(32)]
+        self.assertTrue(all(p <= card.get16(pg.MAXGAP) for p in phases))
+        self.assertGreater(card.get16(pg.NIGN), 0)
+
+    def test_stream_stop_restores_base_once(self):
+        card, _, _ = self._converges(59.94, step=7, seconds=2.0)
+        card.frozen_output = True
+        card.run(0.5)
+        self.assertEqual(card.h, BASE_H)
+        self.assertEqual(card.cpu.x[pg.ACTIVE], 0)
+        n = len(card.strobes)
+        card.run(0.5)
+        self.assertEqual(len(card.strobes), n)
+
+    def test_disable_while_active_restores_base(self):
+        card, _, _ = self._converges(59.94, step=7, seconds=2.0)
+        card.cpu.x[pg.EN] = 0
+        card.run(0.2)
+        self.assertEqual(card.h, BASE_H)
+        n = len(card.strobes)
+        card.run(0.5)
+        self.assertEqual(len(card.strobes), n)
+
+    def test_fuzz_random_state(self):
+        rng = random.Random(7)
+        for seed in range(40):
+            card = Card(seed=seed, in_hz=rng.choice([59.94, 60.0, 60.06]), jitter=rng.random() * 0.8,
+                        toggle_prob=rng.choice([1.0, 0.5]))
+            for i in range(pg.TARGET, pg.STEP + 1):       # random parameters
+                card.cpu.x[i] = rng.randrange(256)
+            for i in range(pg.LASTIN, pg.STATE_END):      # random runtime state
+                card.cpu.x[i] = rng.randrange(256)
+            card.run(0.3)
+        self.assertLess(card.max_steps, MAX_STEPS)
+
+    def test_static_structure(self):
+        # No calls; one backward branch (the bounded init clear loop); the only way out is the
+        # tail jump to 0xb525; no IRAM writes or register-bank use.
+        from sim8051 import decode
+        org = pg.STOCK_CODE_LEN
+        routine, labels = pg.build_routine(org)
+        code = bytearray(0x10000)
+        code[org:org + len(routine)] = routine
+        a, back, outside, ops = org, [], [], set()
+        while a < org + len(routine):
+            n, text, targets = decode(code, a)
+            ops.add(text.split()[0])
+            for t in targets:
+                if t <= a:
+                    back.append(t)
+                if not org <= t < org + len(routine):
+                    outside.append(t)
+            a += n
+        self.assertEqual(a, org + len(routine))
+        self.assertEqual(back, [labels["init_loop"], pg.B525])
+        self.assertEqual(outside, [pg.B525])
+        self.assertFalse(ops & {"LCALL", "ACALL", "RET", "RETI", "JMP"})
+        self.assertTrue(routine.endswith(bytes([0x02, pg.B525 >> 8, pg.B525 & 0xFF])))
+
+    def test_max_path_length(self):
+        card, _, _ = self._converges(59.94, step=7, seconds=1.0)
+        print(f"\nlongest call: {card.max_steps} instructions", file=sys.stderr)
+        self.assertLess(card.max_steps, 1000)
+
+
+@unittest.skipUnless(os.path.exists(pg.BACKUP), "stock backup not present")
+class ImageTests(unittest.TestCase):
+    def setUp(self):
+        self.stock = pg.load_backup(pg.BACKUP)
+
+    def test_timestamp_image(self):
+        img = pg.build_timestamp(self.stock)
+        self.assertEqual(pg.verify(img), pg.STOCK_CODE_LEN)
+        self.assertEqual([i for i in range(len(img)) if img[i] != self.stock[i]], [0x0C, 0x0D, 0x0E, 0x0F])
+
+    def test_genlock_image(self):
+        img, labels = pg.build_genlock(self.stock)
+        n = pg.verify(img)
+        self.assertLessEqual(n, pg.MAX_CODE_LEN)
+        hook = pg.HEADER_LEN + pg.HOOK_ADDR
+        self.assertEqual(img[hook:hook + 3], bytes([0x12, labels["genlock"] >> 8, labels["genlock"] & 0xFF]))
+        self.assertEqual(labels["genlock"], pg.STOCK_CODE_LEN)
+        self.assertTrue(all(b == 0xFF for b in img[pg.HEADER_LEN + n + 4:]))
+
+    def test_refuses_other_image(self):
+        import tempfile
+        bad = bytearray(self.stock)
+        bad[0x100] ^= 1
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "x.bin")
+            open(p, "wb").write(bad)
+            with self.assertRaises(SystemExit):
+                pg.load_backup(p)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,555 @@
+"""Build FW4 test images for the MS2131 from the verified stock flash backup (no flash access).
+
+Python stdlib only. Never talks to the card: it only reads the backup and writes a new .bin file.
+
+Modes:
+  timestamp  FW4.1: the backup with only the build timestamp bytes 0x0C-0x0F changed. Those bytes are
+             outside both checksums, so the code and both checksums stay identical.
+  genlock    FW4.2: hook at main-loop address 0x5110 (lcall 0xb525 -> lcall GENLOCK) plus the
+             genlock routine appended after the stock code (0xf4c7). Disabled by default; enabled
+             by writing 0xA5 to XDATA 0x5C00 over HID (volatile).
+  listing    print the genlock routine's disassembly and the XDATA state layout.
+
+Usage: python -I patch_genlock.py timestamp|genlock|listing [--backup PATH] [--out PATH]
+
+Image format (see flash_backup.info): 0x30-byte header (3C C3, code length BE at 2..3, build
+timestamp at 0x0C..0x0F), code, then header checksum (BE16) and code checksum (BE16). Header
+checksum = sum of header bytes 2..0x2F except 0x0C..0x0F; code checksum = sum of code bytes.
+"""
+import argparse
+import hashlib
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+BACKUP = os.path.join(REPO, "fw-backup", "ms2131_stock_2026-11-28.bin")
+STOCK_SHA256 = "22c054b0cd8635267b654287e861d0f5abee19e323b51ef964b28170545eba9b"
+HEADER_LEN = 0x30
+STOCK_CODE_LEN = 0xF4C7
+MAX_CODE_LEN = 0xFBA0          # largest vendor build seen; danilobreda's patched images stay below
+FW41_TIMESTAMP = bytes([0x1A, 0x0B, 0x1C, 0x01])  # 26-11-28 01 (stock: 19 04 09 10 = 25-04-09 16)
+
+HOOK_ADDR = 0x5110             # main loop: 12 b5 25  lcall 0xb525 (last call of each pass)
+HOOK_STOCK = bytes([0x12, 0xB5, 0x25])
+B525 = 0xB525
+
+# ---------------------------------------------------------------- XDATA state (0x5C00-0x5C7F)
+# Verified as plain RAM, unreferenced by the stock code (FW4.0). Power-on content is random, so the
+# routine (re)initializes the block whenever the signature is missing. All 16-bit values big-endian.
+S = 0x5C00
+EN = S + 0x00        # 0xA5 = enabled; anything else = disabled
+SIG = S + 0x01       # 'G' 'L'
+VER = S + 0x03       # layout version
+TARGET = S + 0x04    # target phase, main-loop passes from input edge to output edge
+DEAD = S + 0x06      # dead band (passes); default 0xFFFF = never steer
+HALF = S + 0x08      # half an input period (passes): errors below are "late", above "early"
+PERIOD = S + 0x0A    # input period (passes), for the phase wrap
+MAXGAP = S + 0x0C    # no input edge for this many passes -> reading ignored; no output edge -> off
+STEP = S + 0x0E      # htotal step (pixels), masked to 0..7
+LASTIN = S + 0x10    # last 0xE160 bit 0
+LASTOUT = S + 0x11   # last 0xF1AC value
+INCNT = S + 0x12     # passes since the last input edge (saturates at 0xFFFF)
+OUTCNT = S + 0x14    # passes since the last output edge (saturates)
+ACTIVE = S + 0x16    # 1 while htotal is under genlock control
+CURH = S + 0x17      # last htotal written (log only)
+PHASE = S + 0x19     # last phase reading
+D = S + 0x1B         # (phase - target) mod period
+INPER = S + 0x1D     # last measured input period (passes between input edges)
+LOGIDX = S + 0x1F    # next log slot 0..31
+NOUT = S + 0x20      # output edges seen while enabled (wraps)
+NIGN = S + 0x22      # readings ignored (no recent input edge)
+NWR = S + 0x24       # htotal writes
+DECIDE = S + 0x26    # last decision: 0 base, 1 faster (base-step), 2 slower (base+step)
+TMP = S + 0x28       # scratch 16-bit
+LOG = S + 0x40       # 32 x 16-bit phase readings (ring)
+STATE_END = S + 0x80
+VERSION = 1
+
+# Hardware / stock variables
+E160 = 0xE160        # bit 0 toggles per HDMI input frame (hardware)
+F1AC = 0xF1AC        # += 0x68 per output frame (hardware)
+HT_LO, HT_HI, STROBE = 0xF622, 0xF623, 0xF620   # output htotal (LE), load strobe
+BASE = 0x1BC1        # stock htotal base (BE16, 2370 at 1080p60)
+STREAK_LO, STREAK_HI = 0x1C42, 0x1C45           # Timer 1 trim streak counters
+IN_W, IN_H, IN_RATE = 0x22B8, 0x22BA, 0x22EE    # input record: width, height (BE16), rate*100
+IRAM_FMT, IRAM_FPS = 0x30, 0x32                  # UVC format (2 = YUY2), requested fps
+ACC, B, PSW, DPL, DPH = 0xE0, 0xF0, 0xD0, 0x82, 0x83
+
+# Every XDATA address the routine may write. The simulator enforces this list.
+WRITABLE = set(range(S, STATE_END)) | {HT_LO, HT_HI, STROBE, STREAK_LO, STREAK_HI}
+
+
+# ---------------------------------------------------------------- tiny 8051 assembler
+class Asm:
+    """Fixed-size encodings only; labels resolved in a second pass. Branch range is checked."""
+
+    def __init__(self, org):
+        self.org = org
+        self.buf = bytearray()
+        self.labels = {}
+        self.fix = []  # (offset, kind, label, insn_end)
+        self.n = 0
+
+    def pc(self):
+        return self.org + len(self.buf)
+
+    def label(self, name):
+        if name in self.labels:
+            raise ValueError(f"label {name} defined twice")
+        self.labels[name] = self.pc()
+
+    def new(self, stem):
+        self.n += 1
+        return f"{stem}_{self.n}"
+
+    def emit(self, *b):
+        self.buf += bytes(b)
+
+    def _rel(self, opbytes, label):
+        self.emit(*opbytes, 0)
+        self.fix.append((len(self.buf) - 1, "rel", label, len(self.buf)))
+
+    def _abs(self, op, target):
+        if isinstance(target, int):
+            self.emit(op, target >> 8, target & 0xFF)
+        else:
+            self.emit(op, 0, 0)
+            self.fix.append((len(self.buf) - 2, "abs", target, None))
+
+    # instructions
+    def mov_dptr(self, v): self.emit(0x90, v >> 8, v & 0xFF)
+    def movx_a(self): self.emit(0xE0)          # MOVX A,@DPTR
+    def movx_st(self): self.emit(0xF0)         # MOVX @DPTR,A
+    def mov_a_imm(self, v): self.emit(0x74, v & 0xFF)
+    def mov_a_dir(self, d): self.emit(0xE5, d)
+    def mov_dir_a(self, d): self.emit(0xF5, d)
+    def mov_dir_imm(self, d, v): self.emit(0x75, d, v & 0xFF)
+    def mov_dir_dir(self, dst, src): self.emit(0x85, src, dst)
+    def clr_a(self): self.emit(0xE4)
+    def clr_c(self): self.emit(0xC3)
+    def inc_a(self): self.emit(0x04)
+    def inc_dptr(self): self.emit(0xA3)
+    def rl_a(self): self.emit(0x23)
+    def add_imm(self, v): self.emit(0x24, v & 0xFF)
+    def add_dir(self, d): self.emit(0x25, d)
+    def addc_imm(self, v): self.emit(0x34, v & 0xFF)
+    def addc_dir(self, d): self.emit(0x35, d)
+    def subb_imm(self, v): self.emit(0x94, v & 0xFF)
+    def subb_dir(self, d): self.emit(0x95, d)
+    def anl_imm(self, v): self.emit(0x54, v & 0xFF)
+    def orl_dir(self, d): self.emit(0x45, d)
+    def xrl_dir(self, d): self.emit(0x65, d)
+    def push(self, d): self.emit(0xC0, d)
+    def pop(self, d): self.emit(0xD0, d)
+    def ljmp(self, t): self._abs(0x02, t)
+    def jz(self, l): self._rel((0x60,), l)
+    def jnz(self, l): self._rel((0x70,), l)
+    def jc(self, l): self._rel((0x40,), l)
+    def jnc(self, l): self._rel((0x50,), l)
+    def sjmp(self, l): self._rel((0x80,), l)
+    def cjne_imm(self, v, l): self._rel((0xB4, v & 0xFF), l)
+
+    def far(self, branch, label):
+        """Conditional jump with any range: inverse short branch over an LJMP."""
+        inverse = {"jz": self.jnz, "jnz": self.jz, "jc": self.jnc, "jnc": self.jc}[branch]
+        skip = self.new("far")
+        inverse(skip)
+        self.ljmp(label)
+        self.label(skip)
+
+    def assemble(self):
+        out = bytearray(self.buf)
+        for off, kind, label, end in self.fix:
+            t = self.labels[label]
+            if kind == "abs":
+                out[off], out[off + 1] = t >> 8, t & 0xFF
+            else:
+                d = t - (self.org + end)
+                if not -128 <= d <= 127:
+                    raise ValueError(f"branch to {label} out of range ({d})")
+                out[off] = d & 0xFF
+        return bytes(out)
+
+    # ---- macros on XDATA variables (use only A, B, DPTR, PSW flags)
+    def ld(self, addr):
+        self.mov_dptr(addr)
+        self.movx_a()
+
+    def st(self, addr):
+        self.mov_dptr(addr)
+        self.movx_st()
+
+    def st_imm(self, addr, v):
+        self.mov_a_imm(v)
+        self.st(addr)
+
+    def ld_b(self, addr):  # B = [addr]
+        self.ld(addr)
+        self.mov_dir_a(B)
+
+    def sub16(self, dst, x, y):
+        """[dst] = [x] - [y] (dst None: compare only). Afterwards C = 1 iff x < y (unsigned)."""
+        self.ld_b(y + 1)
+        self.ld(x + 1)
+        self.clr_c()
+        self.subb_dir(B)
+        if dst is not None:
+            self.st(dst + 1)
+        self.ld_b(y)
+        self.ld(x)
+        self.subb_dir(B)       # MOV/MOVX/MOV DPTR leave C alone
+        if dst is not None:
+            self.st(dst)
+
+    def add16(self, dst, x, y):
+        self.ld_b(y + 1)
+        self.ld(x + 1)
+        self.add_dir(B)
+        self.st(dst + 1)
+        self.ld_b(y)
+        self.ld(x)
+        self.addc_dir(B)
+        self.st(dst)
+
+    def copy16(self, dst, src):
+        for k in (0, 1):
+            self.ld(src + k)
+            self.st(dst + k)
+
+    def zero16(self, dst):
+        self.clr_a()
+        self.st(dst)
+        self.inc_dptr()
+        self.movx_st()
+
+    def inc16(self, addr, saturate):
+        done = self.new("inc")
+        self.ld(addr + 1)
+        self.add_imm(1)
+        self.mov_dir_a(B)
+        self.ld(addr)
+        self.addc_imm(0)
+        if saturate:
+            self.jc(done)      # was 0xFFFF: keep it
+        self.movx_st()         # DPTR still = addr
+        self.mov_a_dir(B)
+        self.inc_dptr()
+        self.movx_st()
+        self.label(done)
+
+
+def build_routine(org):
+    """Assemble the genlock routine at code address org. Returns (bytes, labels)."""
+    a = Asm(org)
+    a.label("genlock")
+    # Runs before 0xb525 each main-loop pass and ends in a tail jump to it, so 0xb525 runs at the
+    # stock stack depth. Uses A, B, DPTR and PSW flags only; never writes IRAM or R0-R7.
+    a.push(B)
+    a.push(PSW)
+
+    # -- (re)initialize the state block when the signature is missing (power-on RAM is random)
+    a.ld(SIG)
+    a.cjne_imm(ord("G"), "init")
+    a.inc_dptr()
+    a.movx_a()
+    a.cjne_imm(ord("L"), "init")
+    a.inc_dptr()
+    a.movx_a()
+    a.cjne_imm(VERSION, "init")
+    a.sjmp("check")
+    a.label("init")
+    a.mov_dptr(S)
+    a.label("init_loop")
+    a.clr_a()
+    a.movx_st()
+    a.inc_dptr()
+    a.mov_a_dir(DPL)
+    a.cjne_imm(STATE_END & 0xFF, "init_loop")   # clears 0x5C00-0x5C7F (EN = 0)
+    a.mov_a_imm(0xFF)                           # dead band 0xFFFF and gap 0xFFFF: inert defaults
+    for addr in (DEAD, DEAD + 1, MAXGAP, MAXGAP + 1):
+        a.st(addr)
+    a.st_imm(STEP, 1)
+    a.st_imm(SIG, ord("G"))
+    a.st_imm(SIG + 1, ord("L"))
+    a.st_imm(VER, VERSION)
+    a.ljmp("exit")
+
+    # -- conditions: enabled, YUY2 at 60 fps requested, 1920x1080 input at ~60 Hz, sane base
+    a.label("check")
+    a.ld(EN)
+    a.cjne_imm(0xA5, "off_n1")
+    a.mov_a_dir(IRAM_FPS)
+    a.cjne_imm(60, "off_n1")
+    a.mov_a_dir(IRAM_FMT)
+    a.cjne_imm(2, "off_n1")
+    for addr, v in ((IN_W, 0x07), (IN_W + 1, 0x80), (IN_H, 0x04), (IN_H + 1, 0x38),
+                    (IN_RATE, 0x17),           # rate*100 in 0x1700-0x17FF = 58.88-61.43 Hz
+                    (BASE, 0x09)):             # base htotal 2304-2559 (stock 2370)
+        a.ld(addr)
+        a.cjne_imm(v, "off_n1")
+    a.sjmp("active")
+    a.label("off_n1")
+    a.ljmp("off")
+
+    # -- pass counters and input edge
+    a.label("active")
+    a.inc16(INCNT, saturate=True)
+    a.inc16(OUTCNT, saturate=True)
+    a.ld(E160)
+    a.anl_imm(1)
+    a.mov_dir_a(B)
+    a.ld(LASTIN)
+    a.xrl_dir(B)
+    a.jz("no_in")
+    a.mov_a_dir(B)
+    a.movx_st()                                 # DPTR = LASTIN
+    a.copy16(INPER, INCNT)
+    a.zero16(INCNT)
+    a.label("no_in")
+
+    # -- output edge?
+    a.ld(F1AC)
+    a.mov_dir_a(B)
+    a.ld(LASTOUT)
+    a.xrl_dir(B)
+    a.jnz("out_edge")
+    a.sub16(None, MAXGAP, OUTCNT)               # C = MAXGAP < OUTCNT: stream stopped
+    a.jnc("exit_n1")
+    a.ljmp("off")
+    a.label("exit_n1")
+    a.ljmp("exit")
+
+    a.label("out_edge")
+    a.mov_a_dir(B)
+    a.movx_st()                                 # DPTR = LASTOUT
+    a.zero16(OUTCNT)
+    a.inc16(NOUT, saturate=False)
+    a.clr_a()                                   # hold the stock Timer 1 trim off
+    a.st(STREAK_LO)
+    a.st(STREAK_HI)
+    a.sub16(None, MAXGAP, INCNT)                # C = MAXGAP < INCNT: no recent input edge
+    a.jnc("reading")
+    a.inc16(NIGN, saturate=False)
+    a.ljmp("set_base")
+
+    # -- phase reading, log, error modulo the input period
+    a.label("reading")
+    a.copy16(PHASE, INCNT)
+    a.ld(LOGIDX)
+    a.anl_imm(0x1F)
+    a.rl_a()
+    a.add_imm(LOG & 0xFF)
+    a.mov_dir_a(B)                              # B = log slot low byte
+    a.ld(PHASE)
+    a.mov_dir_dir(DPL, B)
+    a.mov_dir_imm(DPH, LOG >> 8)
+    a.movx_st()
+    a.ld(PHASE + 1)
+    a.mov_dir_dir(DPL, B)
+    a.mov_dir_imm(DPH, LOG >> 8)
+    a.inc_dptr()
+    a.movx_st()
+    a.ld(LOGIDX)
+    a.inc_a()
+    a.anl_imm(0x1F)
+    a.movx_st()
+
+    a.sub16(D, PHASE, TARGET)
+    a.jnc("d_pos")
+    a.add16(D, D, PERIOD)                       # negative: wrap up
+    a.label("d_pos")
+    a.sub16(TMP, D, PERIOD)
+    a.jc("d_ok")
+    a.copy16(D, TMP)                            # >= period: wrap down
+    a.label("d_ok")
+
+    # -- decide: inside the dead band on either side -> base; late -> faster; early -> slower
+    a.sub16(None, DEAD, D)                      # C = DEAD < D
+    a.far("jnc", "set_base")
+    a.sub16(TMP, PERIOD, D)                     # distance to the next target (early side)
+    a.sub16(None, DEAD, TMP)
+    a.far("jnc", "set_base")
+    a.sub16(None, D, HALF)                      # C = D < HALF: output late
+    a.jc("set_fast")
+
+    a.label("set_slow")                         # TMP = base + step
+    a.st_imm(DECIDE, 2)
+    a.ld(STEP)
+    a.anl_imm(0x07)
+    a.mov_dir_a(B)
+    a.ld(BASE + 1)
+    a.add_dir(B)
+    a.st(TMP + 1)
+    a.ld(BASE)
+    a.addc_imm(0)
+    a.st(TMP)
+    a.sjmp("apply")
+
+    a.label("set_fast")                         # TMP = base - step
+    a.st_imm(DECIDE, 1)
+    a.ld(STEP)
+    a.anl_imm(0x07)
+    a.mov_dir_a(B)
+    a.ld(BASE + 1)
+    a.clr_c()
+    a.subb_dir(B)
+    a.st(TMP + 1)
+    a.ld(BASE)
+    a.subb_imm(0)
+    a.st(TMP)
+    a.sjmp("apply")
+
+    a.label("set_base")
+    a.st_imm(DECIDE, 0)
+    a.copy16(TMP, BASE)
+
+    # -- write htotal only when it differs from the live register (stock code may change it too)
+    a.label("apply")
+    a.st_imm(ACTIVE, 1)
+    a.sjmp("compare")
+
+    # -- leaving control: put the base back once
+    a.label("off")
+    a.ld(ACTIVE)
+    a.jz("exit")
+    a.clr_a()
+    a.movx_st()                                 # ACTIVE = 0
+    a.copy16(TMP, BASE)
+    a.label("compare")
+    a.ld_b(HT_HI)
+    a.ld(TMP)
+    a.xrl_dir(B)
+    a.jnz("write_ht")
+    a.ld_b(HT_LO)
+    a.ld(TMP + 1)
+    a.xrl_dir(B)
+    a.jz("exit")
+    a.label("write_ht")
+    a.copy16(CURH, TMP)
+    a.inc16(NWR, saturate=False)
+    a.ld(TMP + 1)
+    a.st(HT_LO)
+    a.ld(TMP)
+    a.st(HT_HI)
+    a.st_imm(STROBE, 1)
+
+    a.label("exit")
+    a.pop(PSW)
+    a.pop(B)
+    a.ljmp(B525)
+    return a.assemble(), dict(a.labels)
+
+
+# ---------------------------------------------------------------- image handling
+def checksums(img, code_len):
+    h = sum(b for i, b in enumerate(img[:HEADER_LEN]) if i >= 2 and not 0x0C <= i <= 0x0F) & 0xFFFF
+    c = sum(img[HEADER_LEN:HEADER_LEN + code_len]) & 0xFFFF
+    return h, c
+
+
+def verify(img):
+    """Re-check an image the way flash_backup.info does. Returns code length; raises on error."""
+    if img[0:2] != b"\x3c\xc3":
+        raise ValueError("3C C3 signature missing")
+    code_len = (img[2] << 8) | img[3]
+    if code_len > MAX_CODE_LEN:
+        raise ValueError(f"code length {code_len:#x} > {MAX_CODE_LEN:#x}")
+    end = HEADER_LEN + code_len
+    h, c = checksums(img, code_len)
+    if (img[end] << 8 | img[end + 1]) != h or (img[end + 2] << 8 | img[end + 3]) != c:
+        raise ValueError("checksum mismatch")
+    if len(img) != 0x10000:
+        raise ValueError("image is not 64 KB")
+    return code_len
+
+
+def load_backup(path):
+    data = open(path, "rb").read()
+    sha = hashlib.sha256(data).hexdigest()
+    if sha != STOCK_SHA256:
+        raise SystemExit(f"{path}: SHA-256 {sha} is not the verified stock backup; refusing")
+    if verify(data) != STOCK_CODE_LEN:
+        raise SystemExit("unexpected stock code length")
+    return data
+
+
+def build_timestamp(stock):
+    img = bytearray(stock)
+    img[0x0C:0x10] = FW41_TIMESTAMP
+    verify(img)
+    diff = [i for i in range(len(img)) if img[i] != stock[i]]
+    assert diff and all(0x0C <= i <= 0x0F for i in diff), diff
+    return bytes(img)
+
+
+def build_genlock(stock):
+    org = STOCK_CODE_LEN
+    routine, labels = build_routine(org)
+    code = bytearray(stock[HEADER_LEN:HEADER_LEN + STOCK_CODE_LEN])
+    if code[HOOK_ADDR:HOOK_ADDR + 3] != HOOK_STOCK:
+        raise SystemExit("hook site does not hold lcall 0xb525")
+    entry = labels["genlock"]
+    code[HOOK_ADDR:HOOK_ADDR + 3] = bytes([0x12, entry >> 8, entry & 0xFF])
+    code += routine
+    code_len = len(code)
+    if code_len > MAX_CODE_LEN:
+        raise SystemExit(f"code length {code_len:#x} exceeds {MAX_CODE_LEN:#x}")
+    img = bytearray(b"\xff" * 0x10000)
+    img[:HEADER_LEN] = stock[:HEADER_LEN]
+    img[2], img[3] = code_len >> 8, code_len & 0xFF
+    img[HEADER_LEN:HEADER_LEN + code_len] = code
+    h, c = checksums(img, code_len)
+    end = HEADER_LEN + code_len
+    img[end:end + 4] = bytes([h >> 8, h & 0xFF, c >> 8, c & 0xFF])
+    verify(img)
+    # Only the hook, the length field and the area after the stock code may differ.
+    stock_end = HEADER_LEN + STOCK_CODE_LEN
+    for i in range(stock_end):
+        if img[i] != stock[i] and not (i in (2, 3) or HEADER_LEN + HOOK_ADDR <= i < HEADER_LEN + HOOK_ADDR + 3):
+            raise AssertionError(f"unexpected change at file offset {i:#x}")
+    return bytes(img), labels
+
+
+def write_out(path, img):
+    if os.path.exists(path):
+        raise SystemExit(f"{path} exists; refusing to overwrite")
+    with open(path, "xb") as f:
+        f.write(img)
+    print(f"wrote {path}")
+    print("sha256", hashlib.sha256(img).hexdigest())
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("mode", choices=["timestamp", "genlock", "listing"])
+    ap.add_argument("--backup", default=BACKUP)
+    ap.add_argument("--out")
+    a = ap.parse_args()
+    stock = load_backup(a.backup)
+    if a.mode == "listing":
+        sys.path.insert(0, HERE)
+        from sim8051 import disasm
+        img, labels = build_genlock(stock)
+        code_len = verify(img)
+        code = img[HEADER_LEN:HEADER_LEN + code_len]
+        names = {v: k for k, v in labels.items()}
+        for line in disasm(code, STOCK_CODE_LEN, code_len).splitlines():
+            addr = int(line[:4], 16)
+            if addr in names:
+                print(f"{names[addr]}:")
+            print("   ", line)
+        print(f"routine {code_len - STOCK_CODE_LEN} bytes at {STOCK_CODE_LEN:#x}, code length {code_len:#x}")
+        return
+    if a.mode == "timestamp":
+        img = build_timestamp(stock)
+        out = a.out or os.path.join(REPO, "fw-backup", "ms2131_fw41_timestamp.bin")
+    else:
+        img, labels = build_genlock(stock)
+        out = a.out or os.path.join(REPO, "fw-backup", "ms2131_fw42_genlock_v1.bin")
+        print(f"genlock entry {labels['genlock']:#06x}, code length {verify(img):#x}")
+    write_out(out, img)
+
+
+if __name__ == "__main__":
+    main()

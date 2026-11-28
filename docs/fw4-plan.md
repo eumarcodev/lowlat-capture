@@ -1,7 +1,8 @@
 # FW4 plan: firmware genlock for the MS2131 (flash write)
 
-Status: **plan, nothing written to flash.** Each step below has a gate; the owner approves every
-step that writes to the flash.
+Status: **FW4.0 done (2026-11-28), nothing written to flash.** Each step below has a gate; the owner
+approves every step that writes to the flash. FW4.0 results:
+[fw4-0-prep-2026-11-28.md](evidence/fw4-0-prep-2026-11-28.md).
 
 Why: FW3 showed the latency is set by the output phase (~14 ms between best and worst) and that
 holding the phase works (loopback, PC-side: mean 38.8 ms, p95 44 ms, few stutters). The PC-side loop
@@ -19,12 +20,27 @@ image. Evidence: [FW1](evidence/fw1-research-2026-11-28.md), [FW2](evidence/fw2-
 |---|---|---|
 | Patched firmware runs but misbehaves; USB/HID still up | Write the backup over HID (`ms213x_flash` protocol, as for the patch) | High (same path as the write) |
 | Write interrupted, or image with a bad checksum | Chip falls back to its mask ROM (USB `534D:2130`), which still accepts flash writes over HID | Medium: documented by ms-tools and danilobreda, **not tested on our card** |
-| Valid image that hangs before USB comes up | No HID. Program the SPI flash chip directly with a CH341A programmer and a SOIC-8 clip | High, if the programmer is at hand **before** the first write |
+| Patched image whose main loop hangs (genlock bug) | HID is still answered: the vendor HID dispatcher runs inside the INT0 interrupt, not in the main loop (FW4.0). Write the backup over HID | High for a hang at main-loop level with interrupts on (static analysis, not tested live) |
+| Valid image that hangs before USB comes up, or crashes the INT0/USB path | No HID. Only an SPI programmer (CH341A + SOIC-8 clip) on the flash chip | **No programmer: accepted risk (owner decision, 2026-11-28)** |
+
+**Owner decision (2026-11-28): proceed without an SPI programmer.** The risk of a card that only an
+SPI programmer can recover is accepted. The design keeps that risk small:
+
+- nothing changes before USB is up: the hook sits in the main loop (`0x5110`), which starts after
+  init; boot, USB enumeration and the INT0 USB/HID path are byte-identical to stock;
+- the HID dispatcher (`0x2083`) is reached from the INT0 ISR (`0xD595`), and `F7` read, `F8` write
+  and `FE` erase all run there, so a main-loop hang still leaves the recovery path working
+  (evidence below). `FF` (deferred erase) and the `FC`/`0x7F02` request need the main loop: the
+  recovery tool must use `FE`, not `FF`;
+- the routine has no calls, one bounded loop (the 128-byte state init), never writes IRAM or
+  R0–R7, never touches `EA`/`IE`, and leaves by a tail jump to the stock `0xb525`, so the stock code
+  runs at its stock stack depth;
+- FW4.1 first proves the write path with a code-identical image (timestamp only), FW4.2 ships the
+  routine disabled by default (stock behaviour unless a volatile HID write enables it).
 
 Rules:
-- Before the first write: identify the flash chip (open the card, photo of the chip marking), and have
-  the CH341A + SOIC-8 clip at hand and tested by **reading** the chip once, compared with the HID
-  backup.
+- No SPI programmer (owner decision above). If one becomes available later, read the chip once and
+  compare it with the HID backup before the next write.
 - Every image is built from the verified backup by a script, never edited by hand; header and code
   checksums recomputed and checked; code length at most `0xfba0` (largest vendor build).
 - Writes use erase → program → read back and compare, retry, and restore the backup on failure
@@ -36,19 +52,24 @@ Rules:
 
 ### FW4.0 Preparation (no writes)
 
-- Owner: buy a CH341A programmer + SOIC-8 clip; open the card and photograph the flash chip.
-- Read the flash chip with the programmer; it must equal the HID backup byte for byte.
-- Volatile checks over HID, rarely (HID traffic slows the output): write and read back a test
-  pattern at XDATA `0x5C00–0x5C7F` to confirm it is RAM and nothing overwrites it during a capture.
-- Write `tools/fw-probe/patch_genlock.py` (image builder) and an 8051 test harness that runs the new
-  routine's bytes against simulated inputs (input/output edges, frozen edges, jitter), as danilobreda
-  did with his emulator and closed-loop simulation.
+- ~~Owner: buy a CH341A programmer + SOIC-8 clip~~: dropped, owner accepts the risk (above).
+- **Done:** HID path when the main loop hangs: dispatcher runs in INT0, recovery commands still
+  answered (static analysis).
+- **Done:** XDATA `0x5C00–0x5C7F` is RAM (pattern written with `B6`, read back, unchanged after
+  30 s, no capture running); no code reference to `0x5C00–0x5CFF`. Power-on content is random.
+  Not yet checked: that nothing overwrites it during a capture (do it in FW4.3, before tuning).
+- **Done:** `tools/fw-probe/patch_genlock.py` (image builder with a small 8051 assembler),
+  `tools/fw-probe/sim8051.py` (8051 simulator) and `tools/fw-probe/test_genlock.py` (closed-loop
+  tests: locked, drifting 59.94/60.06 Hz, frozen and sparse input edges, stream stop, jitter, fuzz).
 
-Gate: programmer read == backup; RAM area confirmed; simulator tests pass.
+Gate: RAM area confirmed; simulator tests pass. **Passed** (no programmer read, see decision).
 
 ### FW4.1 Write-path test (first flash write)
 
-Image = backup with only the build timestamp bytes `0x0C–0x0F` changed. Those bytes are outside both
+Image = backup with only the build timestamp bytes `0x0C–0x0F` changed (`19 04 09 10` →
+`1a 0b 1c 01`): `python -I tools/fw-probe/patch_genlock.py timestamp` →
+`fw-backup/ms2131_fw41_timestamp.bin`, SHA-256
+`6d0eeab4c923c56d5b55746d897239ac89ba57f420afe7384b03ce180089f24a`. Those bytes are outside both
 checksums, so the code is identical. Proves erase/program/verify and that the card boots our writes.
 
 Gate: card boots, `B5` read of the header shows the new timestamp, loopback run unchanged
@@ -58,17 +79,23 @@ Gate: card boots, `B5` read of the header shows the new timestamp, loopback run 
 
 Patch (all in the free area after `0xf4c7`):
 
-1. Hook: at `0x5110` replace `lcall 0xb525` with `lcall <genlock>`; `<genlock>` calls `0xb525`
-   first, then runs the genlock body and returns. Same length, every main-loop pass.
-2. State in XDATA `0x5C00…` (reset at boot): enable flag, target, dead band, step, passes per input
-   frame, last error, a log of the last 64 phase readings. Settable over HID for tuning (rare writes).
+1. Hook: at `0x5110` replace `lcall 0xb525` with `lcall <genlock>` (`0xf4c7`); `<genlock>` runs
+   the body, then tail-jumps (`ljmp`) to `0xb525`, so the stock routine runs at its stock stack
+   depth. Same length, every main-loop pass.
+2. State in XDATA `0x5C00–0x5C7F`: enable (`0x5C00` = `0xA5`), signature `GL` + version, target,
+   dead band, half period, period, max gap (passes), step; counters and a ring of the last 32 phase
+   readings at `0x5C40`. Power-on RAM is random, so the routine clears the block and writes inert
+   defaults (disabled, dead band `0xFFFF`) whenever the signature is missing. Settable over HID for
+   tuning (rare writes). Layout: top of `patch_genlock.py`.
 3. Body, only when enabled **and** input 1920x1080 ~60 Hz (`0x22B3` record), output 1920x1080 at
    60 fps (IRAM `0x32` = 60), YUY2 (IRAM `0x30` = 2), stream running:
    - count main-loop passes since the last `0xE160` bit 0 toggle (input frame);
    - at each `0xF1AC` change (output frame), phase = passes since the input edge; error = phase −
      target;
-   - steer htotal around its base (`0x1BC1`): base − step / base / base + step, with a dead band,
-     written only when the value changes (htotal is the knob that worked both ways in FW3);
+   - steer htotal around its base (`0x1BC1`): base − step / base / base + step (step masked to
+     0–7), with a dead band, written only when it differs from the live `0xF622/23` register
+     (htotal is the knob that worked both ways in FW3); leaving control (disabled, mode change,
+     stream stopped) puts the base back once;
    - ignore a reading when no input edge was seen in the last 1.5 input frames (danilobreda's fix for
      sparse `0xE160` toggles);
    - while active, zero the Timer 1 trim streak counters `0x1C42`/`0x1C45` so the stock loop does not
@@ -107,3 +134,7 @@ Gate: all pass. Then publish the patch script with the measured results.
 - Whether vtotal works as a knob from the firmware: in FW3 every vtotal write came with HID traffic,
   which by itself slows the output. htotal is the safe first choice.
 - A 59.94 Hz source needs the output at 59.94 too; the htotal steps must cover ±0.1 % around the base.
+  Simulator: step 1 (0.042 %) cannot hold 59.94 Hz, step 3 (0.127 %) can.
+- Routine cost: ~96 instructions on a pass without edges, up to ~325 at an output edge (672 once, at
+  init). Our pass rate and instruction time are unknown, so FW4.3 must measure the pass rate with
+  the genlock enabled.

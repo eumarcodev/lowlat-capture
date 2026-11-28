@@ -7,6 +7,8 @@ never sent. Writes used:
 
 Commands:
   status  [--seconds N]                    read-only log, once per second
+  ramcheck [--seconds N]                   FW4.0: test pattern at XDATA 0x5C00-0x5C7F, read back now
+                                           and after N s (default 30); refuses while a stream runs
   drift   --vtotal V --seconds N [--delay D]
           waits D s, sets vtotal V for N s while holding the trim counters at 0, then restores
   restore --vtotal V                       write vtotal V + strobe (manual recovery)
@@ -25,6 +27,8 @@ from hid_readonly_probe import Card, hid  # noqa: E402
 # Owner-approved: vtotal + strobe + trim counters (2026-11-28), htotal 0xF622/23 (2026-11-28).
 ALLOWED_WRITES = {0xF622, 0xF623, 0xF624, 0xF625, 0xF620, 0x1C42, 0x1C45}
 HTOTAL_RANGE = (2360, 2380)  # stock 2370; small steps only
+# FW4.0 RAM check only (owner-approved 2026-11-28): unreferenced XDATA planned for the genlock state.
+RAMCHECK_WRITES = range(0x5C00, 0x5C80)
 
 
 def qpc_hns():
@@ -35,8 +39,8 @@ def qpc_hns():
 
 
 class Fw3Card(Card):
-    def write_x(self, addr, val):
-        if addr not in ALLOWED_WRITES:
+    def write_x(self, addr, val, ramcheck=False):
+        if addr not in ALLOWED_WRITES and not (ramcheck and addr in RAMCHECK_WRITES):
             raise RuntimeError(f"write to {addr:#06x} is not on the approved list")
         out = (ctypes.c_ubyte * 9)(0x01, 0xB6, addr >> 8, addr & 0xFF, val & 0xFF)
         if not hid.HidD_SetFeature(self.h, out, 9):
@@ -82,14 +86,37 @@ def output_running(c):
     return c.read_x(0xF1AC) != f0
 
 
+def ramcheck(c, seconds):
+    if output_running(c):
+        raise SystemExit("output frames are running (0xF1AC moves): close the capture app first")
+    addrs = list(RAMCHECK_WRITES)
+    before = bytes(c.read_x(a) for a in addrs)
+    log(f"before (power-on content): {before.hex()}")
+    # a pattern that differs from the power-on content in every byte
+    pattern = bytes((before[i] ^ ((i * 37 + 0x5A) & 0xFF or 0xFF)) for i in range(len(addrs)))
+    for a, v in zip(addrs, pattern):
+        c.write_x(a, v, ramcheck=True)
+    now = bytes(c.read_x(a) for a in addrs)
+    log(f"pattern: {pattern.hex()}")
+    log(f"readback: {'OK' if now == pattern else 'MISMATCH ' + now.hex()}")
+    time.sleep(seconds)
+    later = bytes(c.read_x(a) for a in addrs)
+    bad = [f"{addrs[i]:#06x}" for i in range(len(addrs)) if later[i] != pattern[i]]
+    log(f"after {seconds:g} s: {'OK' if not bad else 'CHANGED at ' + ' '.join(bad) + ' ' + later.hex()}")
+    log(f"htotal={c.u16(0xF622)} (stock 2370; a re-plug restores it if the trim moved it)")
+    return now == pattern and not bad
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["status", "drift", "restore"])
-    ap.add_argument("--seconds", type=float, default=10)
+    ap.add_argument("cmd", choices=["status", "drift", "restore", "ramcheck"])
+    ap.add_argument("--seconds", type=float, default=None, help="default 10 (ramcheck: 30)")
     ap.add_argument("--delay", type=float, default=0)
     ap.add_argument("--vtotal", type=int)
     ap.add_argument("--htotal", type=int, help="drift: set htotal instead of vtotal")
     a = ap.parse_args()
+    if a.seconds is None:
+        a.seconds = 30 if a.cmd == "ramcheck" else 10
 
     c = Fw3Card()
     try:
@@ -99,6 +126,10 @@ def main():
                 log(c.snapshot())
                 time.sleep(1)
             return
+
+        if a.cmd == "ramcheck":
+            ok = ramcheck(c, a.seconds)
+            raise SystemExit(0 if ok else 1)
 
         if a.cmd == "restore":
             if not a.vtotal:
