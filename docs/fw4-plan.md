@@ -49,9 +49,17 @@ Rules:
   checksums recomputed and checked; code length at most `0xfba0` (largest vendor build).
 - Writes use `tools/fw-probe/flash_write.py`: refuses unless the current flash SHA-256 equals
   `--expect-current`, erase with `FE` (never the deferred `FF`), program, full `F7` read-back
-  compare, 3 attempts, then automatic restore of the content read at the start (3 attempts). Also
-  works with the mask-ROM device `534D:2130`. Tested offline only (mock HID,
-  `test_flash_write.py`).
+  compare, 3 attempts, then automatic restore of the content read at the start (3 attempts). A HID
+  error during an attempt (also a stalled `FE`, which erases inside the request) is a failed
+  attempt: the handle is re-opened and the tool goes on; any other exception or Ctrl+C after the
+  first erase ends with the DO-NOT-UNPLUG text, the current flash SHA-256 and exit 3. Only known
+  images are accepted (stock backup, FW4.1, FW4.1b, FW4.2 v2) unless `--allow-unknown-image`;
+  `--restore-backup` writes the verified backup whatever the flash holds (the way out of exit 3).
+  Tested offline only (mock HID with injected errors, `test_flash_write.py`).
+- The mask-ROM device `534D:2130` is **untested guesswork**: the path match (`MI_04` or no
+  interface) and whether the ROM answers `B5`/`C5`/`C6` (used by the SPI pin mux) come from the
+  reference tools, not from our card. If the card ever comes up as `534D:2130`, check those first
+  with reads only.
 - **Never unplug or re-plug the card during a write, or after a failed one, until a read-back
   equals a known-good image byte for byte.** While powered the card runs its old firmware from RAM
   and keeps answering HID; a re-plug boots whatever the flash holds.
@@ -156,8 +164,9 @@ turn milliseconds into passes).
 
 Watch the watchdog: a strobe written right before `0xb525` can still be pending when `0x993B`
 strobes on the same pass; it then polls `0xF041` and may call the pipeline restart `0xE132`
-(counted in IRAM `0x48`). Read IRAM `0x48` before and after every run; try strobe mode 0 if it
-moves. Also check that nothing overwrites `0x5C00–0x5C7F` while the genlock runs.
+(counted in IRAM `0x48`). So FW4.3 **starts with strobe mode 0** (no strobe from the routine; the
+default of `host_block()`), and tries mode 1 only if mode 0 reacts too slowly. Read IRAM `0x48`
+before and after every run. Also check that nothing overwrites `0x5C00–0x5C7F` while the genlock runs.
 
 Gate: a 3-minute loopback run with mean ≤ 37.5 ms (≥ 3 ms below the F2 mean 41.8, above the noise),
 ≤ 1 slip per minute, no restarts (IRAM `0x48` unchanged).

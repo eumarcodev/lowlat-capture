@@ -47,9 +47,31 @@ class MockCard:
         self.corrupt_now = False
         self.erase_fails = 0         # next N erases do nothing
         self.erase_delay_reads = 0   # erased pages read as old content for N page reads
+        # fault injection: raise on the Nth command of a kind (counted from the first FE)
+        self.fail = {}               # op -> (n, exception class); FE fails AFTER erasing (stall)
+        self.counts = {}
+        self.erased_once = False
+        self.reopens = 0
+
+    def reopen(self):
+        self.reopens += 1
+        return True
 
     def set(self, cmd):
         assert len(cmd) == 8
+        op = cmd[0]
+        if op == 0xFE:
+            self.erased_once = True
+        if self.erased_once and op in self.fail:
+            self.counts[op] = self.counts.get(op, 0) + 1
+            n, exc = self.fail[op]
+            if self.counts[op] == n:
+                if op == 0xFE:
+                    self._do(cmd)            # the chip erases, the host call times out
+                raise exc(f"injected failure on {op:#04x} #{n}")
+        self._do(cmd)
+
+    def _do(self, cmd):
         self.sent.append(bytes(cmd))
         op = cmd[0]
         if op == 0xB5:
@@ -107,7 +129,7 @@ class MockCard:
         return self.reply
 
 
-def run(card, image, expect=None, rom_mode=False):
+def run(card, image, expect=None, rom_mode=False, restore_backup=False):
     logs = []
     now = [0.0]
 
@@ -116,7 +138,8 @@ def run(card, image, expect=None, rom_mode=False):
 
     fl = fw.Flasher(card, log=logs.append, sleep=sleep, clock=lambda: now[0])
     old = hashlib.sha256(bytes(card.flash)).hexdigest()
-    code = fw.write_image(fl, image, expect or old, rom_mode=rom_mode, log=logs.append)
+    code = fw.write_image(fl, image, None if restore_backup else (expect or old), rom_mode=rom_mode,
+                          log=logs.append, restore_backup=restore_backup, allow_unknown=True)
     return code, logs
 
 
@@ -212,6 +235,81 @@ class FlashWriteTests(unittest.TestCase):
         self.assertEqual(setups[1], bytes([0xF8, 1, 0, 1, 0, 1, 0, 0]))
         data = [c for c in card.sent if c[0] == 0xF8 and c[1] == 0]
         self.assertEqual(len(data), 43 * used_pages)
+
+    def test_hid_error_on_erase_stall(self):
+        card = MockCard(self.old)
+        card.fail = {0xFE: (1, OSError)}         # erase happens, the request times out
+        code, logs = run(card, self.new)
+        self.assertEqual(code, 0)
+        self.assertEqual(bytes(card.flash), self.new)
+        self.assertGreaterEqual(card.reopens, 1)
+
+    def test_hid_error_on_100th_write(self):
+        card = MockCard(self.old)
+        card.fail = {0xF8: (100, OSError)}
+        code, logs = run(card, self.new)
+        self.assertEqual(code, 0)                # attempt 1 fails, attempt 2 succeeds
+        self.assertEqual(bytes(card.flash), self.new)
+        self.assertEqual(sum(1 for c in card.sent if c[0] == 0xFE), 2)
+
+    def test_hid_error_during_readback(self):
+        card = MockCard(self.old)
+        card.fail = {0xF7: (900, OSError)}       # inside the first full read-back
+        code, logs = run(card, self.new)
+        self.assertEqual(code, 0)
+        self.assertEqual(bytes(card.flash), self.new)
+
+    def test_hid_dead_after_erase_says_do_not_unplug(self):
+        card = MockCard(self.old)
+        orig = card.set
+
+        def always_fail_after_erase(cmd):
+            if card.erased_once and cmd[0] in (0xF8, 0xF7):
+                raise OSError("device gone")
+            orig(cmd)
+        card.set = always_fail_after_erase
+        code, logs = run(card, self.new)
+        self.assertEqual(code, 3)
+        self.assertTrue(any("DO NOT UNPLUG" in m for m in logs))
+        self.assertIn("restore-backup", "".join(logs))
+
+    def test_ctrl_c_during_write(self):
+        card = MockCard(self.old)
+        card.fail = {0xF8: (50, KeyboardInterrupt)}
+        code, logs = run(card, self.new)
+        self.assertEqual(code, 3)
+        self.assertTrue(any("ABORTED" in m for m in logs))
+        self.assertTrue(any("current flash sha256 now" in m for m in logs))
+        self.assertEqual(logs[-1], "DO NOT UNPLUG THE CARD.")
+
+    def test_unexpected_exception_during_write(self):
+        card = MockCard(self.old)
+        card.fail = {0xF8: (10, ValueError)}
+        code, logs = run(card, self.new)
+        self.assertEqual(code, 3)
+
+    def test_unknown_image_refused(self):
+        with self.assertRaises(SystemExit):
+            fw.check_image(self.new)              # synthetic image: not in KNOWN_IMAGES
+
+    @unittest.skipUnless(os.path.exists(pg.BACKUP), "stock backup not present")
+    def test_known_images_match_builds(self):
+        stock = pg.load_backup(pg.BACKUP)
+        built = {hashlib.sha256(i).hexdigest() for i in
+                 (stock, pg.build_timestamp(stock), pg.build_genlock(stock, hook=False)[0],
+                  pg.build_genlock(stock)[0])}
+        self.assertEqual(built, set(fw.KNOWN_IMAGES))
+
+    @unittest.skipUnless(os.path.exists(pg.BACKUP), "stock backup not present")
+    def test_restore_backup_from_any_content(self):
+        stock = pg.load_backup(pg.BACKUP)
+        garbage = bytes((i * 31) & 0xFF for i in range(fw.FLASH_SIZE))
+        card = MockCard(garbage)
+        code, logs = run(card, stock, restore_backup=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(bytes(card.flash), stock)
+        with self.assertRaises(SystemExit):        # only the backup may be written this way
+            run(MockCard(garbage), pg.build_timestamp(stock), restore_backup=True)
 
     @unittest.skipUnless(os.path.exists(pg.BACKUP), "stock backup not present")
     def test_real_images_round_trip(self):

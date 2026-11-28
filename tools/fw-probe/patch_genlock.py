@@ -257,7 +257,9 @@ def build_routine(org):
     a = Asm(org)
     a.label("genlock")
     # Runs before 0xb525 each main-loop pass and ends in a tail jump to it, so 0xb525 runs at the
-    # stock stack depth. Uses A, B, DPTR and PSW flags only; never writes IRAM or R0-R7.
+    # stock stack depth. Uses A, B, DPTR and PSW flags (F0 as scratch); never writes IRAM or R0-R7;
+    # never touches EA; clears ET1 (IE.3) around the htotal LO/HI writes (0xf819-0xf831) and
+    # restores it from PSW.F0.
     a.push(B)
     a.push(PSW)
 
@@ -463,7 +465,7 @@ def build_routine(org):
     return a.assemble(), dict(a.labels)
 
 
-def host_block(target, dead, half, period, maxgap, step, strobe_mode=1, enable=False):
+def host_block(target, dead, half, period, maxgap, step, strobe_mode=0, enable=False):
     """XDATA writes (addr, value) that initialize the state block over HID, in a safe order:
     break the magic first, write parameters and zeroed state, then the magic (complements first)."""
     w = [(MAGIC, 0x00)]
