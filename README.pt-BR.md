@@ -103,7 +103,7 @@ Todos os números deste README foram medidos neste PC:
 | CPU | AMD Ryzen 7 5700X (8 núcleos, 16 threads) |
 | RAM | 32 GB DDR4 a 3600 MT/s (2 módulos) |
 | Placa de vídeo | AMD Radeon RX 9070 XT (driver 32.0.32029.2010) |
-| Monitor principal | Samsung, 3840×2160 a 165 Hz |
+| Monitor principal | Samsung QN90F de 43" (TV Neo QLED), 3840×2160 a 165 Hz, Modo Jogo ativado |
 | Entrada da placa | Saída DisplayPort da RX 9070 XT → cabo DP para HDMI → entrada HDMI da placa, 1920×1080 a 60 Hz |
 | Sistema | Windows 11 Pro Insider Preview, build 26320, só drivers do próprio Windows (`usbvideo.sys`), Frame Server no padrão do Windows |
 
