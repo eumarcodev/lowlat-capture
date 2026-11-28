@@ -183,8 +183,8 @@ Each phase ends in a release on `main` (gitflow, section 7) and has a gate.
 | Phase | Content | Gate / output |
 |---|---|---|
 | **F0 Bootstrap** | Repo, licences, gitflow, CI (GitHub Actions, MSVC + CMake), issue templates, move `tools/usb-probe` in | `v0.1.0`: repo public, CI green |
-| **F1 Measurement suite** | `lowlat-probe gen` + `cap`; Media Foundation and DirectShow backends; CSV + summary report; phone-test guide | Baseline is reproducible: p50 differs < 1 ms between three runs. `v0.2.0` |
-| **F2 Tuning matrix (no new capture code)** | Measure: YUY2 vs MJPEG; 1080p vs 4K input; HDR off/on; Frame Server mode on/off; OBS buffering on/off; PushFPS "lowest latency"; port; VRR. Then the PS5 sanity check | `docs/tuning.md` with numbers. Likely the biggest practical win. `v0.3.0` |
+| **F1 Measurement suite** | `lowlat-probe run`, `capture`, `gen`, `counter`; Media Foundation and DirectShow backends; CSV + JSON; phone-test guide | Done: 3-minute runs reproduce p50 within 0.3 ms. Baseline 33–49 ms, see [evidence/baseline-2026-11-27.md](evidence/baseline-2026-11-27.md). `v0.2.0` |
+| **F2 Tuning matrix (no new capture code)** | Measure: source 60.000 vs 59.94 Hz (moves the clock slips); HDMI vs DP-to-HDMI cable; YUY2 vs MJPEG; 1080p vs 4K input; HDR off/on; Frame Server mode on/off; OBS buffering on/off; PushFPS "lowest latency"; port; VRR. Then the PS5 sanity check | `docs/tuning.md` with numbers. Likely the biggest practical win. `v0.3.0` |
 | **F3 Raw UVC spike** | UsbDk + raw bulk reader, YUY2 frames with QPC at USB completion and UVC PTS/SCR; same loopback test | Apply the go/no-go rule. If no-go: stop, publish `v1.0.0` with tools + guide |
 | **F4 Outputs** | PushFPS Frame Input sender; OBS plugin; virtual camera; own viewer | Each output measured with the loopback; no output may add > 1 ms p50 over the raw reader. `v0.5.0`… |
 | **F5 Advanced** | Slice (partial-frame) presentation in our viewer; upstream PR to PushFPS for YUY2/NV12 frame input; audio path (UAC1) with lip-sync offset | Measured gain or dropped |
