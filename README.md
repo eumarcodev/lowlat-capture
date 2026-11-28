@@ -44,14 +44,15 @@ Loopback on the reference card (MF YUY2 1080p60, 60 Hz source, display → app):
 | FW4.1b | Routine added, not hooked | 41.45 | 49.25 | 9.0 | +4.6 % | −0.4 % | −0.2 % | +43 % |
 | FW4.2 | Routine hooked, genlock off | 42.25 | 48.66 | 1.3 | +1.9 % | +1.6 % | −1.4 % | −79 % |
 | FW4.3 | Genlock on over HID (volatile), tuned | 35.98 | 37.67 | 0 | **−14.8 %** | −13.5 % | −23.7 % | −100 % |
-| **FW4.4** | **Genlock on by default, 2 h soak** | **36.45** | **40.90** | **1.0** | +1.3 % | **−12.4 %** | **−17.1 %** | **−84 %** |
+| FW4.4 | Genlock on by default, 2 h soak | 36.45 | 40.90 | 1.0 | +1.3 % | −12.4 % | −17.1 % | −84 % |
+| **FW4.5c** | **Single buffer + genlock target 30, 20 min soak** | **21.08** | **22.20** | **0.8** | **−42.2 %** | **−49.3 %** | **−55.0 %** | **−87 %** |
 
 - **FW4.1 to FW4.2 behave like stock.** The genlock is off in all of them. The differences between
   them, slips included, are the free-running phase landing in different places on each run, not an
   effect of the firmware.
 - **The gain comes from the genlock (FW4.3).** It is about 5 ms less on the mean, the worst frames
   are much closer to the mean, and the stutters are almost gone.
-- **FW4.4 (the final result so far) keeps that gain without the PC doing anything.** Over a 2-hour
+- **FW4.4 keeps that gain without the PC doing anything.** Over a 2-hour
   soak (431,950 frames), every 10-minute mean stayed between 35.95 and 36.99 ms, with no card restart.
   The flash read back byte-identical.
 - FW4.1 to FW4.3 are single 3-minute runs; FW4.4 is a 2 h run. FW4.3 and stock ran in exclusive
@@ -59,15 +60,23 @@ Loopback on the reference card (MF YUY2 1080p60, 60 Hz source, display → app):
   p95. A 3-minute FW4.4 run in exclusive fullscreen gave 36.56 / 39.88 ms / 1.0 slips per minute.
 - **Other inputs:** a 59.94 Hz source gives the same result (mean 36.6–37.1 ms). A 4K input is held
   too (36.85 ms). A 720p input is left as stock (the genlock only runs with a 1080p input).
-- **Next: single buffer.** Pointing both frame buffers at the same memory, with the genlock
-  keeping the reader just behind the writer, gave **20.84 ms mean (−50 % against stock)** in a
-  volatile 3-minute test, with a clean picture
-  ([evidence](docs/evidence/fr-sb-tests-2026-11-28.md)). It is not in a firmware image yet (FW4.5).
-- **Not tested yet:** a real console (PS5) and HDMI → photons with FW4.4 (stock: ~62 ms with
+- **FW4.5c (the final result so far): single buffer.** Both frame buffers point at the same
+  memory, and the genlock keeps the reader just behind the writer. Over a 20-minute soak (71,998
+  frames) the mean is **21.08 ms (−49 % against stock)**, p50 20.83, p95 22.20, with no card
+  restart and no single-buffer release during a run. 59.94 Hz gives 21.72 ms (p95 30.60), MJPEG
+  21.34 ms, and after a 720p input the card goes back to the single buffer by itself. A 720p input
+  stays in double buffer at about stock latency (40.3 ms), because the genlock does not run there
+  ([evidence](docs/evidence/fw4-5-single-buffer-2026-11-28.md)).
+- **Known limits of FW4.5c:** for ~1–1.6 s after the stream starts, a few old frames can come out
+  (the single buffer turns on before the phase reaches its target). A source that is not at 60 or
+  59.94 Hz (for example ~59.7 Hz retro consoles) keeps the single buffer on with a rotating phase,
+  which may tear; `genlock_ctl.py sbmode 0` turns the single buffer off (volatile).
+- **Not tested yet:** a real console (PS5) and HDMI → photons with FW4.5c (stock: ~62 ms with
   PushFPS).
 
 Details: [FW4.3](docs/evidence/fw4-3-genlock-tuning-2026-11-28.md),
-[FW4.4](docs/evidence/fw4-4-genlock-on-2026-11-28.md), plan and gates in
+[FW4.4](docs/evidence/fw4-4-genlock-on-2026-11-28.md),
+[FW4.5](docs/evidence/fw4-5-single-buffer-2026-11-28.md), plan and gates in
 [docs/fw4-plan.md](docs/fw4-plan.md). The firmware tools carry the warning at the top of this page.
 
 ## What is in the repository
@@ -147,9 +156,8 @@ The binary is `build/release/src/probe/lowlat-probe.exe`.
 
 ## Roadmap
 
-Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md). In short: finish the FW4.4 tests on the reference
-card (the PS5), then test a fast readout and a single buffer, aiming at 20–35 ms
-HDMI → photons. More cards from different sellers, an SPI programmer and an end-user app come
+Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md). In short: test FW4.5c with a real console (the PS5)
+and measure HDMI → photons, aiming at 20–35 ms. More cards from different sellers, an SPI programmer and an end-user app come
 only if the project gets traction and the result on the current card is satisfying in daily use.
 
 ## Contributing
@@ -180,6 +188,46 @@ Tools used in the analysis:
 - Python 3 stdlib + `ctypes` with the Windows HID API ([`tools/fw-probe/`](tools/fw-probe/)).
 - [Claude Code](https://claude.com/claude-code), the AI agent that ran the research, analysis and
   documentation with the author.
+
+## AI models used, and the mistakes they made
+
+This project is built with AI, and we want to be clear about how.
+
+**Models**
+- **Claude Opus 5.5** (`claude-opus-5-5`), in [Claude Code](https://claude.com/claude-code): the
+  main agent, working with the author. It did the research, the firmware analysis, the code
+  (`lowlat-probe`, `tools/fw-probe/`, the firmware patches), the simulator tests, the hardware runs
+  and the documentation. Its commits carry the `Co-Authored-By: Claude Opus 5.5` trailer. Helper
+  agents on the same model did parts of the static analysis.
+- **Claude Fable 5.2** (`claude-fable-5-2`): independent read-only reviews and functional checks of
+  firmware images before a flash write. It only got the code, not the main agent's conclusions.
+
+**What stays with the author:** every decision, the approval of every flash write, plugging and
+re-plugging the card, the visual check of the picture, and the hardware itself.
+
+**Every number in this README was measured** on the reference card. The raw logs are in
+[`docs/evidence/`](docs/evidence/).
+
+**Mistakes the AI made, and how they were caught:**
+- **Flash writer (before FW4.1b):** the test mock reset the firmware's page-write counter on every
+  report, which the real firmware does not do. The mock hid a bug that could shift every later write.
+  It was found while hardening the writer and fixed in `flash_write.py` (PR #2), with the mock
+  corrected.
+- **FW4.4 unattended tests:** the 59.94 Hz, 720p and 4K runs ran at the wrong settings and were not
+  valid, and the AI first blamed a screen lock. The real cause was the Windows foreground lock:
+  every run after the first silently fell back to a borderless window at 60 Hz. This was found in
+  the attended reruns. The probe was fixed and the tests were repeated
+  ([evidence](docs/evidence/fw4-4-genlock-on-2026-11-28.md)).
+- **E2 (fast readout):** the static analysis suggested an htotal of 2000. That breaks the
+  firmware's own minimum (it would end the line before the active area). This was caught by
+  reading the live registers first (E0), and the test used 2120 instead.
+- **FW4.5 first build:** it was written to the card with a single-buffer release that was too
+  sensitive, so it toggled every few seconds on the hardware. The design passed 52 simulator tests,
+  but the simulator did not model the card's occasional late frame. It was found on the first
+  hardware run and narrowed down with volatile tests. FW4.5b, more tolerant, still toggled about
+  1.7 times a minute: after a late frame the phase really moves, and far phase readings still
+  ended the single buffer. FW4.5c no longer lets phase readings end it, and holds
+  ([evidence](docs/evidence/fw4-5-single-buffer-2026-11-28.md)).
 
 ## Licence
 

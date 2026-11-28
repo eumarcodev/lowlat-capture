@@ -22,6 +22,11 @@ versions: [SemVer](https://semver.org/).
 - Single buffer (W1 = W0) with the genlock at target 30, volatile on the reference card: mean
   20.84 ms, p95 22.16, 0.7 slips/min in 3 minutes (stock 41.6 ms; −50 %). A 240 MHz pixel clock
   corrupts the image.
+- FW4.5c image (`patch_genlock.py genlock-sb`): the single buffer and genlock target 30 in flash.
+  On the reference card, a 20-minute loopback soak at 60 Hz gave mean 21.08 ms, p95 22.20 and 0.8
+  slips/min, with 0 restarts (stock: −49 % on the mean). The superseded FW4.5 and FW4.5b builds
+  toggled the single buffer on the hardware. `genlock_ctl.py` shows the single-buffer state and
+  gains `sbmode 0|1`.
 
 ### Fixed
 

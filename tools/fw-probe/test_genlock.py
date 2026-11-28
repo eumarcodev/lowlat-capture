@@ -35,9 +35,10 @@ class Card:
 
     def __init__(self, passes_per_s=2000, in_hz=60.0, jitter=0.0, phase_ms=5.0, seed=1,
                  toggle_prob=1.0, step=3, enabled=True, target_frac=0.3, dead_passes=1,
-                 strobe_mode=1, stock_strobe_s=0.25, host_init=True, defaults=None):
+                 strobe_mode=1, stock_strobe_s=0.25, host_init=True, defaults=None, sb=False):
         self.rng = random.Random(seed)
-        routine, labels = pg.build_routine(pg.STOCK_CODE_LEN, defaults)
+        routine, labels = pg.build_routine(pg.STOCK_CODE_LEN, defaults, sb)
+        self.writable = pg.WRITABLE_SB if sb else pg.WRITABLE
         code = bytearray(0x10000)
         code[pg.STOCK_CODE_LEN:pg.STOCK_CODE_LEN + len(routine)] = routine
         code[pg.B525] = 0x22                      # stand-in for the stock 0xb525: RET
@@ -63,6 +64,11 @@ class Card:
         cpu.xread_hooks[pg.E160] = lambda: self.e160
         cpu.xread_hooks[pg.F1AC] = lambda: self.f1ac
         cpu.xwrite_hooks[pg.STROBE] = self._strobe
+        x[pg.W1S:pg.W1S + 3] = bytes([0x00, 0x00, 0x10])       # stock 1080p window W1
+        x[pg.W1E:pg.W1E + 3] = bytes([0xFF, 0xFF, 0x1F])
+        self.sb_events = []                                    # (t, "on"/"off")
+        cpu.xwrite_hooks[pg.W1S_TOP] = lambda v: self._w1(pg.W1S_TOP, v)
+        cpu.xwrite_hooks[pg.W1E_TOP] = lambda v: self._w1(pg.W1E_TOP, v)
         self.p = passes_per_s
         self.jitter = jitter
         self.t = 0.0
@@ -98,6 +104,25 @@ class Card:
 
     def reg(self):
         return self.cpu.x[pg.HT_LO] | (self.cpu.x[pg.HT_HI] << 8)
+
+    def w1(self, override=None):
+        x = bytearray(self.cpu.x[0:0x10000]) if override else self.cpu.x
+        if override:
+            x[override[0]] = override[1]
+        s = x[pg.W1S] | (x[pg.W1S + 1] << 8) | (x[pg.W1S + 2] << 16)
+        e = x[pg.W1E] | (x[pg.W1E + 1] << 8) | (x[pg.W1E + 2] << 16)
+        return s, e
+
+    def single(self):
+        return self.w1() == (0x000000, 0x0FFFFF)
+
+    def _w1(self, addr, v):
+        s, e = self.w1((addr, v))
+        assert s <= e, f"W1 start {s:#x} > end {e:#x} after a write"
+        if (s, e) == (0x000000, 0x0FFFFF):
+            self.sb_events.append((self.t, "on"))
+        elif (s, e) == (0x100000, 0x1FFFFF):
+            self.sb_events.append((self.t, "off"))
 
     def _b525(self, cpu):
         self.b525_hits += 1
@@ -157,7 +182,7 @@ class Card:
         assert (cpu.sp, cpu.sfr[0xF0], cpu.sfr[0xD0] & 0xFE) == (sp, b, psw), "registers not restored"
         assert cpu.sfr[0xA8] == ie, "IE not restored"
         assert bytes(cpu.iram[:sp + 1]) == iram, "IRAM below SP changed"
-        bad = [hex(a) for a, _ in cpu.xwrites if a not in pg.WRITABLE]
+        bad = [hex(a) for a, _ in cpu.xwrites if a not in self.writable]
         assert not bad, f"write outside the allowed set: {bad}"
         assert sum(1 for a, _ in cpu.xwrites if a == pg.STROBE) <= 1
         if any(a in (pg.HT_LO, pg.HT_HI) for a, _ in cpu.xwrites):
@@ -384,16 +409,16 @@ class GenlockTests(unittest.TestCase):
         self.assertLess(card.max_steps, MAX_STEPS)
 
     def test_static_structure(self):
-        for defaults in (None, pg.FW44_DEFAULTS):
-            with self.subTest(defaults=defaults is not None):
-                self._static_structure(defaults)
+        for defaults, sb in ((None, False), (pg.FW44_DEFAULTS, False), (pg.FW45_DEFAULTS, True)):
+            with self.subTest(defaults=defaults is not None, sb=sb):
+                self._static_structure(defaults, sb)
 
-    def _static_structure(self, defaults):
+    def _static_structure(self, defaults, sb=False):
         # No calls, no loops (no backward branch), the only way out is the tail jump to 0xb525,
         # and EA (bit 0xAF) is never touched.
         from sim8051 import decode
         org = pg.STOCK_CODE_LEN
-        routine, labels = pg.build_routine(org, defaults)
+        routine, labels = pg.build_routine(org, defaults, sb)
         code = bytearray(0x10000)
         code[org:org + len(routine)] = routine
         a, back, outside, ops = org, [], [], set()
@@ -535,6 +560,340 @@ class GenlockTests(unittest.TestCase):
         self.assertNotEqual(pg.build_routine(pg.STOCK_CODE_LEN)[0],
                             pg.build_routine(pg.STOCK_CODE_LEN, pg.FW44_DEFAULTS)[0])
 
+    # ---- FW4.5 single buffer
+    def _card45(self, defaults=None, **kw):
+        kw.setdefault("passes_per_s", self.P44)
+        kw.setdefault("in_hz", 60.0)
+        kw.setdefault("phase_ms", 8.0)
+        return Card(host_init=False, defaults=defaults or pg.FW45_DEFAULTS, sb=True, **kw)
+
+    def _card45b(self, **kw):
+        """FW4.5b defaults (LOCKTOL 16): exercises the far-reading logic of the same routine."""
+        return self._card45(defaults=pg.FW45B_DEFAULTS, **kw)
+
+    def _engaged(self, card, seconds):
+        card.run(seconds)
+        return card.single()
+
+    def test_sb_engages_only_after_lock(self):
+        # FW4.5b defaults (LOCKTOL 16): the count only grows near the target. FW4.5c (LOCKTOL
+        # 0xFFFF) engages after SBLOCK readings whatever the phase: see test_fw45c_engages_early.
+        for in_hz in (60.0, 59.94):
+            with self.subTest(in_hz=in_hz):
+                card = self._card45b(in_hz=in_hz, phase_ms=12.0)
+                errs = []
+                orig = card._w1
+
+                def spy(addr, v, card=card, errs=errs, orig=orig):
+                    orig(addr, v)
+                    errs.append(abs(card.phase_err_ms()))
+                card.cpu.xwrite_hooks[pg.W1S_TOP] = lambda v: spy(pg.W1S_TOP, v)
+                card.cpu.xwrite_hooks[pg.W1E_TOP] = lambda v: spy(pg.W1E_TOP, v)
+                card.run(1.0)
+                self.assertFalse(card.single(), "single buffer before the lock")
+                card.run(12.0)
+                self.assertTrue(card.single())
+                self.assertEqual([e for _, e in card.sb_events], ["on"])   # once, never toggled
+                self.assertLess(max(errs), 1.0, "switched on away from the target")
+                self.assertGreaterEqual(card.cpu.x[pg.LOCKCNT], 120)
+
+    def test_sb_engage_order_start_first(self):
+        # _w1 asserts start <= end after every write; check the order explicitly too
+        card2 = self._card45()
+        order = []
+        card2.cpu.xwrite_hooks[pg.W1S_TOP] = lambda v: (order.append("s"), card2._w1(pg.W1S_TOP, v))
+        card2.cpu.xwrite_hooks[pg.W1E_TOP] = lambda v: (order.append("e"), card2._w1(pg.W1E_TOP, v))
+        card2.run(12.0)
+        card2.cpu.x[pg.EN] = 0
+        card2.run(0.3)
+        self.assertEqual(order, ["s", "e", "e", "s"])
+
+    def test_sb_released_when_control_ends(self):
+        cases = {
+            "host disable": lambda c: c.cpu.x.__setitem__(pg.EN, 0),
+            "sbmode 0": lambda c: c.cpu.x.__setitem__(pg.SBMODE, 0),
+            "fps30": lambda c: c.cpu.iram.__setitem__(pg.IRAM_FPS, 30),
+            "mjpeg": lambda c: c.cpu.iram.__setitem__(pg.IRAM_FMT, 1),
+            "720p": lambda c: c.cpu.x.__setitem__(pg.IN_H + 1, 0xD0),
+            "stream stop": lambda c: setattr(c, "frozen_output", True),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                card = self._card45()
+                self.assertTrue(self._engaged(card, 12.0))
+                change(card)
+                card.run(0.2)
+                self.assertEqual(card.w1(), (0x100000, 0x1FFFFF))
+                n = len(card.sb_events)
+                card.run(0.5)
+                if name != "sbmode 0":
+                    self.assertEqual(len(card.sb_events), n, "toggled after release")
+
+    def test_sb_relock_after_stream_restart(self):
+        card = self._card45()
+        self.assertTrue(self._engaged(card, 12.0))
+        card.frozen_output = True
+        card.run(0.5)
+        self.assertFalse(card.single())
+        self.assertEqual(card.cpu.x[pg.LOCKCNT], 0)
+        card.frozen_output = False
+        card.run(0.5)
+        self.assertFalse(card.single(), "single buffer again before a new lock")
+        card.run(10.0)
+        self.assertTrue(card.single())
+
+    def test_sb_reasserted_after_stock_rewrite(self):
+        card = self._card45()
+        self.assertTrue(self._engaged(card, 12.0))
+        x = card.cpu.x
+        x[pg.W1S:pg.W1S + 3] = bytes([0x00, 0x00, 0x10])     # stock mode setup (0xAD91) again
+        x[pg.W1E:pg.W1E + 3] = bytes([0xFF, 0xFF, 0x1F])
+        card.run(0.05)
+        self.assertTrue(card.single())
+
+    def test_sb_never_touches_other_windows(self):
+        layouts = (((0x00, 0x00, 0x08), (0xFF, 0xFF, 0x0F)),     # another layout
+                   ((0x00, 0x10, 0x10), (0xFF, 0xFF, 0x1F)),     # stock tops, low bytes differ
+                   ((0x34, 0x12, 0x00), (0x33, 0x12, 0x0F)),     # our tops, low bytes differ
+                   ((0x00, 0x00, 0x00), (0xFF, 0xFE, 0x0F)))     # one low byte differs
+        paths = {"in control": lambda c: None,
+                 "disabled": lambda c: c.cpu.x.__setitem__(pg.EN, 0),
+                 "sbmode 0": lambda c: c.cpu.x.__setitem__(pg.SBMODE, 0),
+                 "720p": lambda c: c.cpu.x.__setitem__(pg.IN_H + 1, 0xD0)}
+        for w1s, w1e in layouts:
+            for name, change in paths.items():
+                with self.subTest(w1s=w1s, path=name):
+                    card = self._card45()
+                    card.run(0.02)                  # auto-init
+                    change(card)
+                    card.cpu.x[pg.W1S:pg.W1S + 3] = bytes(w1s)
+                    card.cpu.x[pg.W1E:pg.W1E + 3] = bytes(w1e)
+                    card.run(12.0)
+                    self.assertEqual(bytes(card.cpu.x[pg.W1S:pg.W1S + 3]), bytes(w1s))
+                    self.assertEqual(bytes(card.cpu.x[pg.W1E:pg.W1E + 3]), bytes(w1e))
+
+    def _jump_output_phase(self, card, frac):
+        """Move the next output edge earlier by frac of a frame, without crossing an edge: a later
+        edge would exceed MAXGAP and end control (the off path), hiding the lock logic."""
+        while card.out_pos - int(card.out_pos) > 0.5:
+            card.run(0.001)
+        card.out_pos += frac
+        assert card.out_pos - int(card.out_pos) < 0.98
+
+    def test_sb_far_reading_releases_in_control(self):
+        card = self._card45b()
+        self.assertTrue(self._engaged(card, 12.0))
+        self.assertEqual(card.get16(pg.NSBON), 1)
+        self._jump_output_phase(card, 0.4)
+        card.run(0.7)                             # 255 / FAR_PENALTY far readings at most
+        self.assertFalse(card.single(), "single buffer kept after losing the lock")
+        self.assertEqual(card.cpu.x[pg.ACTIVE], 1, "released by losing control, not by the lock")
+        self.assertLess(card.cpu.x[pg.LOCKCNT], 120)
+        card.run(12.0)
+        self.assertTrue(card.single())
+        self.assertEqual(card.get16(pg.NSBON), 2)
+        self.assertEqual([e for _, e in card.sb_events], ["on", "off", "on"])
+
+    def test_sb_far_reading_resets_count_before_engage(self):
+        card = self._card45b()
+        card.run(0.5)
+        card.cpu.x[pg.SBMODE] = 0                 # count only
+        card.run(8.0)
+        self.assertGreaterEqual(card.cpu.x[pg.LOCKCNT], 120)
+        self._jump_output_phase(card, 0.4)
+        card.run(0.7)
+        self.assertEqual(card.cpu.x[pg.ACTIVE], 1)
+        self.assertLess(card.cpu.x[pg.LOCKCNT], 10)
+
+    def test_sb_input_frozen_then_resumed(self):
+        card = self._card45b()
+        self.assertTrue(self._engaged(card, 12.0))
+        card.frozen_input = True
+        card.run(0.5)
+        card.frozen_input = False
+        far_since = None
+        for _ in range(200):
+            card.run(0.01)
+            far = card.single() and abs(card.phase_err_ms()) >= 2.5
+            if far and far_since is None:
+                far_since = card.t
+            if not far:
+                far_since = None
+            self.assertTrue(far_since is None or card.t - far_since < 0.7,
+                            "single buffer held far from the target for 0.7 s")
+
+    def test_sb_lone_outliers_keep_single(self):
+        # One far reading every ~0.5 s: the output edge moves 0.3 frame early for one frame only
+        # (as a stray reading on the hardware), then back. The single buffer must survive.
+        card = self._card45b()
+        self.assertTrue(self._engaged(card, 12.0))
+        for _ in range(10):
+            card.run(0.5)
+            nout = card.get16(pg.NOUT)
+            self._jump_output_phase(card, 0.3)
+            while card.get16(pg.NOUT) == nout:      # the one early edge is read
+                card.run(1 / card.p)
+            card.out_pos -= 0.3                       # and the phase is back
+        card.run(0.5)
+        self.assertTrue(card.single())
+        self.assertEqual(card.get16(pg.NSBON), 1)
+
+    def test_sb_transient_off_keeps_single(self):
+        cases = {"rate glitch": lambda c, on: c.cpu.x.__setitem__(pg.IN_RATE, 0x10 if on else 0x17),
+                 "late output": lambda c, on: setattr(c, "frozen_output", on)}
+        for name, glitch in cases.items():
+            with self.subTest(name):
+                card = self._card45()
+                self.assertTrue(self._engaged(card, 12.0))
+                rate = card.cpu.x[pg.IN_RATE]
+                glitch(card, True)
+                card.run(0.05)                    # 50 ms: below RELGAP (~128 ms)
+                glitch(card, False)
+                card.cpu.x[pg.IN_RATE] = rate
+                card.run(1.0)
+                self.assertTrue(card.single(), name)
+                self.assertEqual(card.get16(pg.NSBON), 1, name)
+                self.assertEqual([e for _, e in card.sb_events], ["on"], name)
+
+    def test_sb_broken_magic_releases(self):
+        card = self._card45()
+        self.assertTrue(self._engaged(card, 12.0))
+        card.cpu.x[pg.MAGIC + 2] ^= 0x01
+        card.advance(1 / card.p)
+        card.run_pass()
+        self.assertFalse(card.single())
+        self.assertEqual(card.cpu.x[pg.LOCKCNT], 0)
+
+    def test_sb_host_writes_one_per_pass(self):
+        for live in (False, True):
+            with self.subTest(live=live):
+                card = self._card45()
+                self.assertTrue(self._engaged(card, 12.0))
+                fn = pg.host_block_live if live else pg.host_block
+                writes = fn(**pg.FW44_DEFAULTS)
+                for i, (addr, v) in enumerate(writes):
+                    card.cpu.x[addr] = v
+                    card.advance(1 / card.p)
+                    card.run_pass()
+                    if i >= 1 and not live:       # magic broken: auto-init gives W1 back at once
+                        self.assertFalse(card.single(), f"single after host write {i}")
+                card.run(0.1)                     # live: SBMODE 0 is written, then given back
+                self.assertFalse(card.single())
+
+    def test_fw45c_far_readings_never_release(self):
+        # FW4.5c: a real phase slip keeps the single buffer and the genlock steers back.
+        card = self._card45()
+        self.assertEqual(pg.FW45_DEFAULTS["step"], 5)
+        self.assertTrue(self._engaged(card, 12.0))
+        for _ in range(3):
+            self._jump_output_phase(card, 0.4)
+            card.run(8.0)
+            self.assertTrue(card.single())
+            self.assertLess(abs(card.phase_err_ms()), 1.0)
+        self.assertEqual(card.get16(pg.NSBON), 1)
+        self.assertEqual(card.get16(pg.LOCKTOL), 0xFFFF)
+
+    def test_fw45c_engages_early_then_converges(self):
+        # Documents the trade-off accepted in FW4.5c: single buffer ~2 s after the stream starts,
+        # possibly before the phase is on target (old frames for a few seconds, never a broken one);
+        # the genlock then converges with the single buffer on.
+        card = self._card45(phase_ms=12.0)
+        card.run(3.0)
+        self.assertTrue(card.single())
+        card.run(8.0)
+        self.assertTrue(card.single())
+        self.assertLess(abs(card.phase_err_ms()), 1.0)
+        self.assertEqual(card.get16(pg.NSBON), 1)
+
+    def test_fw45c_still_releases_out_of_control(self):
+        card = self._card45()
+        self.assertTrue(self._engaged(card, 12.0))
+        card.frozen_output = True
+        card.run(0.3)
+        self.assertFalse(card.single())
+
+    def test_sb_repeated_late_frames_keep_single(self):
+        # Many short output stalls (one late frame each, below RELGAP): OFFCNT must restart at every
+        # real output edge, or the stalls would add up and end the single buffer.
+        # FW4.5c only: each stall really moves the output phase, which FW4.5b (LOCKTOL 16) answers
+        # with far readings and a release (its known weakness on the hardware).
+        for defaults in (pg.FW45_DEFAULTS,):
+            with self.subTest(locktol=defaults["locktol"]):
+                card = self._card45(defaults=defaults)
+                self.assertTrue(self._engaged(card, 12.0))
+                for _ in range(40):
+                    card.frozen_output = True
+                    card.run(0.03)                # ~2 frames without an output edge
+                    card.frozen_output = False
+                    card.run(0.25)
+                self.assertTrue(card.single())
+                self.assertEqual(card.get16(pg.NSBON), 1)
+
+    def test_fw45b_and_fw45c_differ_only_in_autoinit_values(self):
+        b, lb = pg.build_routine(pg.STOCK_CODE_LEN, pg.FW45B_DEFAULTS, True)
+        c, lc = pg.build_routine(pg.STOCK_CODE_LEN, pg.FW45_DEFAULTS, True)
+        # Everything before the auto-init block (the whole control logic) is byte-identical; only
+        # the auto-init immediates differ (its length may change by a byte or two, because equal
+        # consecutive values reuse A). The exit tail after it is the same 6 bytes.
+        start = lb["autoinit"] - pg.STOCK_CODE_LEN
+        self.assertEqual(lb["autoinit"], lc["autoinit"])
+        self.assertEqual({k: v for k, v in lb.items() if v < lb["autoinit"]},
+                         {k: v for k, v in lc.items() if v < lc["autoinit"]})
+        # Before it, only the operands of jumps to "exit" (right after the auto-init) may differ.
+        eb, ec = lb["exit"], lc["exit"]
+        i = 0
+        while i < start:
+            if b[i] != c[i]:                          # the low address byte of an LJMP exit
+                self.assertEqual(bytes(b[i - 2:i + 1]), bytes([0x02, eb >> 8, eb & 0xFF]), hex(i))
+                self.assertEqual(bytes(c[i - 2:i + 1]), bytes([0x02, ec >> 8, ec & 0xFF]), hex(i))
+            i += 1
+        self.assertEqual(b[-6:-2], c[-6:-2])
+        self.assertNotEqual(b[start:], c[start:])
+
+    def test_sb_disabled_by_default_in_fw44_blocks(self):
+        w = dict(pg.host_block(**pg.FW44_DEFAULTS))
+        self.assertEqual((w[pg.SBMODE], w[pg.SBLOCK], w[pg.LOCKTOL], w[pg.LOCKTOL + 1]), (0, 0, 0, 0))
+        b = bytearray(pg.STATE_END - pg.S)
+        for addr, v in pg.host_block(**pg.FW45_DEFAULTS):
+            b[addr - pg.S] = v
+        card = self._card45()
+        card.advance(1 / card.p)
+        card.run_pass()
+        self.assertEqual(bytes(card.cpu.x[pg.S:pg.STATE_END]), bytes(b))     # FW4.5 auto-init
+        self.assertEqual(card.cpu.x[pg.SBMODE], 1)
+        self.assertEqual(card.get16(pg.TARGET), 30)
+
+    def test_fw44_routine_unchanged_by_sb_option(self):
+        import hashlib
+        if os.path.exists(pg.BACKUP):
+            img, _ = pg.build_genlock(pg.load_backup(pg.BACKUP), defaults=pg.FW44_DEFAULTS)
+            self.assertEqual(hashlib.sha256(img).hexdigest(),
+                             "61fda44abd4854da8f2885c2eaa39e9cdd9633b424c94861e673164db6534b54")
+
+    def test_sb_fuzz_random_state(self):
+        rng = random.Random(11)
+        for seed in range(30):
+            card = self._card45(seed=seed, in_hz=rng.choice([59.94, 60.0]), jitter=rng.random() * 0.5)
+            card.run(0.05)                                   # auto-init done
+            for i in range(pg.LASTIN, pg.MAGIC):              # random runtime state
+                card.cpu.x[i] = rng.randrange(256)
+            for _ in range(100):
+                card.run(0.005)
+                if card.single():
+                    x = card.cpu.x
+                    self.assertEqual(x[pg.EN], 0xA5, f"seed {seed}")
+                    self.assertNotEqual(x[pg.SBMODE], 0, f"seed {seed}")
+                    self.assertEqual(x[pg.ACTIVE], 1, f"seed {seed}")
+            self.assertLess(card.max_steps, 700, f"seed {seed}")
+
+    def test_sb_max_path_length(self):
+        card = self._card45(in_hz=59.94)
+        card.run(12.0)
+        card.cpu.x[pg.EN] = 0
+        card.run(0.2)
+        print(f"\nFW4.5 longest call: {card.max_steps} instructions", file=sys.stderr)
+        self.assertLess(card.max_steps, 600)
+
     def test_max_path_length(self):
         card, _, _ = self._converges(59.94, step=7, seconds=1.0)
         print(f"\nlongest call: {card.max_steps} instructions", file=sys.stderr)
@@ -583,6 +942,17 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(img[pg.HEADER_LEN:pg.HEADER_LEN + pg.STOCK_CODE_LEN],
                          fw42[pg.HEADER_LEN:pg.HEADER_LEN + pg.STOCK_CODE_LEN])
         self.assertEqual(img[0xFF00:], b"\xff" * 256)            # flash_write's realign page
+
+    def test_fw45_image(self):
+        img, labels = pg.build_genlock(self.stock, defaults=pg.FW45_DEFAULTS, sb=True)
+        fw42, _ = pg.build_genlock(self.stock)
+        n = pg.verify(img)
+        self.assertLessEqual(n, pg.MAX_CODE_LEN)
+        hook = pg.HEADER_LEN + pg.HOOK_ADDR
+        self.assertEqual(img[hook:hook + 3], fw42[hook:hook + 3])
+        self.assertEqual(img[pg.HEADER_LEN:pg.HEADER_LEN + pg.STOCK_CODE_LEN],
+                         fw42[pg.HEADER_LEN:pg.HEADER_LEN + pg.STOCK_CODE_LEN])
+        self.assertEqual(img[0xFF00:], b"\xff" * 256)
 
     def test_refuses_other_image(self):
         import tempfile
