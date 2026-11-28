@@ -2,13 +2,13 @@
 
 namespace lowlat::stamp {
 
-uint8_t crc8(uint32_t value)
+uint16_t check16(uint32_t value)
 {
-    uint8_t crc = 0;
-    for (int byte = 3; byte >= 0; --byte) {
-        crc ^= uint8_t(value >> (byte * 8));
+    uint16_t crc = 0xFFFF;
+    for (int byte = 2; byte >= 0; --byte) {
+        crc ^= uint16_t(uint16_t((value >> (byte * 8)) & 0xFF) << 8);
         for (int i = 0; i < 8; ++i) {
-            crc = (crc & 0x80) ? uint8_t((crc << 1) ^ 0x07) : uint8_t(crc << 1);
+            crc = (crc & 0x8000) ? uint16_t((crc << 1) ^ 0x1021) : uint16_t(crc << 1);
         }
     }
     return crc;
@@ -27,10 +27,11 @@ void layoutBand(uint32_t value, int width, int height, Band band,
 
     put(0, true);
     put(1, false);
+    value &= kValueMask;
     for (int i = 0; i < kDataBits; ++i) {
         put(kFirstDataSlot + i, (value >> (kDataBits - 1 - i)) & 1u);
     }
-    const uint8_t check = crc8(value);
+    const uint16_t check = check16(value);
     for (int i = 0; i < kCheckBits; ++i) {
         put(kFirstCheckSlot + i, (check >> (kCheckBits - 1 - i)) & 1u);
     }

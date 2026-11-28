@@ -1,8 +1,8 @@
 // Machine-readable frame stamp.
 //
 // A stamp is a row of 48 equal-width blocks across the picture. Block 0 is
-// white and block 1 black (reference levels), blocks 2..33 carry a 32-bit
-// value (MSB first, white = 1), blocks 34..41 a CRC-8 of that value, then a
+// white and block 1 black (reference levels), blocks 2..25 carry a 24-bit
+// value (MSB first, white = 1), blocks 26..41 a CRC-16 of that value, then a
 // white and a black block. The same stamp is drawn in a band near the top and
 // a band near the bottom of the picture, so a capture shows whether the top and
 // bottom of one captured picture come from the same source frame.
@@ -18,10 +18,11 @@
 namespace lowlat::stamp {
 
 constexpr int kSlots = 48;
-constexpr int kDataBits = 32;
-constexpr int kCheckBits = 8;
+constexpr int kDataBits = 24;  // frame counter wraps after 2^24 frames (77 hours at 60 Hz)
+constexpr int kCheckBits = 16;
+constexpr uint32_t kValueMask = (1u << kDataBits) - 1;
 constexpr int kFirstDataSlot = 2;
-constexpr int kFirstCheckSlot = kFirstDataSlot + kDataBits;  // 34
+constexpr int kFirstCheckSlot = kFirstDataSlot + kDataBits;  // 26
 constexpr int kTrailerSlot = kFirstCheckSlot + kCheckBits;   // 42
 
 struct Band {
@@ -29,14 +30,19 @@ struct Band {
     double bottom;  // fraction of picture height
 };
 
-inline constexpr Band kTopBand{0.02, 0.07};
+// The top band sits below the area where GPU and launcher overlays show their
+// notifications (for example "AMD Software: press Alt+R", top right, about the
+// first 14 % of the height for a few seconds after a fullscreen switch).
+inline constexpr Band kTopBand{0.16, 0.21};
 inline constexpr Band kBottomBand{0.93, 0.98};
 
 struct Rect {
     int left, top, right, bottom;
 };
 
-uint8_t crc8(uint32_t value);
+// CRC-16/CCITT-FALSE of the 24-bit value. 16 bits keep false matches on a
+// damaged stamp below 1 in 65,536.
+uint16_t check16(uint32_t value);
 
 // Appends the white and black rectangles of one band for `value`.
 void layoutBand(uint32_t value, int width, int height, Band band,
@@ -89,7 +95,7 @@ std::optional<uint32_t> decodeBand(const LumaFn& luma, int width, int height, Ba
     for (int i = 0; i < kCheckBits; ++i) {
         check = (check << 1) | bit(kFirstCheckSlot + i);
     }
-    if (check != crc8(value)) {
+    if (check != check16(value)) {
         return std::nullopt;
     }
     return value;

@@ -1,6 +1,7 @@
 #include "report.h"
 
 #include "clock.h"
+#include "stamp.h"
 
 #include <algorithm>
 #include <cmath>
@@ -99,11 +100,14 @@ Stats computeStats(std::vector<double> v)
 int reportRun(const RunMeta& meta, const std::vector<DisplayRecord>& display, const std::vector<CapturedFrame>& frames,
               int64_t warmupEndHns, const std::filesystem::path& outDir)
 {
+    // Stamps carry the low 24 bits of the frame number.
     std::unordered_map<uint32_t, int64_t> shown;
     shown.reserve(display.size() * 2);
     for (const auto& d : display) {
-        if (d.displayHns) shown[d.frame] = d.displayHns;
+        if (d.displayHns) shown[d.frame & stamp::kValueMask] = d.displayHns;
     }
+    // A latency outside this window can only come from a misread stamp.
+    auto plausible = [](double ms) { return ms > 0.0 && ms < 1000.0; };
 
     std::filesystem::create_directories(outDir);
     const auto base = baseName(meta, outDir);
@@ -111,37 +115,56 @@ int reportRun(const RunMeta& meta, const std::vector<DisplayRecord>& display, co
     csv << "arrival_hns,device_hns,frame_top,frame_bottom,display_top_hns,latency_ms,device_latency_ms,bottom_latency_ms\n";
 
     std::vector<double> latency, deviceLatency, bottomLatency, appDelay;
-    size_t total = 0, decoded = 0, matched = 0, torn = 0, repeats = 0, drops = 0;
-    std::optional<uint32_t> previous;
+    size_t total = 0, decoded = 0, matched = 0, torn = 0, repeats = 0, drops = 0, rejected = 0;
+    std::optional<uint32_t> previous;  // last frame id seen (bottom stamp, else top)
+    size_t unreadSince = 0;            // captures without any readable stamp since `previous`
     for (const auto& f : frames) {
         if (f.arrivalHns < warmupEndHns) continue;
         ++total;
         double lat = NAN, devLat = NAN, botLat = NAN;
         int64_t topShown = 0;
+
+        // Repeats and skips: an unreadable capture is not a skipped frame.
+        const std::optional<uint32_t> id = f.bottom ? f.bottom : f.top;
+        if (!id) {
+            ++unreadSince;
+        } else {
+            if (previous) {
+                const int64_t step = int64_t(*id) - int64_t(*previous);
+                if (step == 0 && unreadSince == 0) ++repeats;
+                else if (step > int64_t(unreadSince) + 1) drops += size_t(step - int64_t(unreadSince) - 1);
+            }
+            previous = id;
+            unreadSince = 0;
+        }
+
         if (f.top) {
             ++decoded;
-            if (previous) {
-                if (*f.top == *previous) ++repeats;
-                else if (*f.top > *previous + 1) drops += *f.top - *previous - 1;
-            }
-            previous = f.top;
             if (auto it = shown.find(*f.top); it != shown.end()) {
-                topShown = it->second;
-                ++matched;
-                lat = hnsToMs(f.arrivalHns - topShown);
-                latency.push_back(lat);
-                if (f.deviceHns) {
-                    devLat = hnsToMs(f.deviceHns - topShown);
-                    deviceLatency.push_back(devLat);
-                    appDelay.push_back(hnsToMs(f.arrivalHns - f.deviceHns));
+                const double candidate = hnsToMs(f.arrivalHns - it->second);
+                if (plausible(candidate)) {
+                    topShown = it->second;
+                    ++matched;
+                    lat = candidate;
+                    latency.push_back(lat);
+                    if (f.deviceHns) {
+                        devLat = hnsToMs(f.deviceHns - topShown);
+                        deviceLatency.push_back(devLat);
+                        appDelay.push_back(hnsToMs(f.arrivalHns - f.deviceHns));
+                    }
+                } else {
+                    ++rejected;
                 }
             }
         }
         if (f.top && f.bottom && *f.top != *f.bottom) ++torn;
         if (f.bottom) {
             if (auto it = shown.find(*f.bottom); it != shown.end()) {
-                botLat = hnsToMs(f.arrivalHns - it->second);
-                bottomLatency.push_back(botLat);
+                const double candidate = hnsToMs(f.arrivalHns - it->second);
+                if (plausible(candidate)) {
+                    botLat = candidate;
+                    bottomLatency.push_back(botLat);
+                }
             }
         }
         char line[256];
@@ -160,8 +183,9 @@ int reportRun(const RunMeta& meta, const std::vector<DisplayRecord>& display, co
     std::printf("  capture   : %s\n  generator : %s\n  timing    : %s\n  windows   : %s, frame server mode: %s\n",
                 meta.capture.c_str(), meta.generator.c_str(), meta.genMethod.c_str(), meta.osBuild.c_str(),
                 meta.frameServer.c_str());
-    std::printf("  frames    : %zu captured, %zu stamps read, %zu matched, %zu repeated, %zu skipped, %zu torn (top != bottom)\n",
-                total, decoded, matched, repeats, drops, torn);
+    std::printf("  frames    : %zu captured, %zu top stamps read, %zu matched, %zu rejected, %zu repeated, %zu skipped,"
+                " %zu torn (top != bottom)\n",
+                total, decoded, matched, rejected, repeats, drops, torn);
     if (meta.seconds > 0) {
         std::printf("  slips     : %.1f per minute (repeated + skipped). Each slip can move the latency by up to one\n"
                     "              frame: the card's output clock is not locked to its input. Compare runs by mean.\n",
@@ -175,7 +199,7 @@ int reportRun(const RunMeta& meta, const std::vector<DisplayRecord>& display, co
 
     std::ofstream json(base.string() + ".json");
     json << "{\n" << metaJson(meta) << "  \"frames\": {\"captured\": " << total << ", \"stamps_read\": " << decoded
-         << ", \"matched\": " << matched << ", \"repeated\": " << repeats << ", \"skipped\": " << drops
+         << ", \"matched\": " << matched << ", \"rejected\": " << rejected << ", \"repeated\": " << repeats << ", \"skipped\": " << drops
          << ", \"torn\": " << torn << "},\n"
          << "  \"display_to_app_top_ms\": " << statsJson(sLat) << ",\n"
          << "  \"display_to_app_bottom_ms\": " << statsJson(sBot) << ",\n"
