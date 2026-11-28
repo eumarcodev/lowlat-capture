@@ -46,6 +46,8 @@ Na placa de referência (MS2131, firmware `Apr 09 2025`):
   dois existe um buffer duplo. A fase entre eles deriva o tempo todo, o que soma de 0 a 16,7 ms
   (média de ~8 ms) e causa pequenas travadas.
 - Com o PushFPS, o total da entrada HDMI até a luz na tela fica em ~62 ms.
+- Com o nosso firmware modificado (FW4.4, genlock), a média cai para **36,45 ms (−12,4 %)** e as
+  travadas caem 84 %. Veja [Firmware modificado: resultados](#firmware-modificado-resultados).
 - Uma fonte em **60,000 Hz** trava menos que uma em 59,94 Hz (2,7 contra 5,7–14,7 travadas por
   minuto), com o mesmo atraso médio. Veja [docs/tuning.md](docs/tuning.md).
 
@@ -83,20 +85,43 @@ quadro real, que a 30 fps demora o dobro. Somando tudo, da HDMI até a luz na te
 PushFPS remove os quadros repetidos). A banda da USB e a GPU que sobram a 30 fps não viram menos atraso.
 Detalhes e fontes em [docs/notes/1080p30-framegen.md](docs/notes/1080p30-framegen.md).
 
-## Pesquisa de firmware (em andamento)
+## Firmware modificado: resultados
 
-O MS2131 tem um núcleo 8051 que configura o caminho de vídeo. A fase FW investiga se um firmware
-modificado consegue **travar a saída na entrada (genlock)**, o que tiraria a deriva de fase e as
-travadas. Até agora (somente leitura, nada foi gravado na placa):
+O MS2131 tem um núcleo 8051 que configura o caminho de vídeo. O firmware de fábrica ajusta a taxa
+de saída olhando só para a taxa USB pedida, nunca para a entrada HDMI, e por isso a fase deriva. O
+nosso firmware modificado acrescenta um **genlock**: uma rotina no laço principal do 8051 que mede
+a fase entre a entrada e a saída e ajusta o comprimento da linha de saída (htotal) para mantê-la num
+ponto fixo. A partir do FW4.4, ela liga sozinha quando a placa é conectada.
 
-- conseguimos ler a placa pela interface HID de fábrica e fazer backup da flash;
-- o firmware de fábrica ajusta a taxa de saída uma vez por segundo, mas olhando só para a taxa USB
-  pedida, nunca para a entrada HDMI;
-- a placa tem os sinais de quadro de entrada e de saída de que um genlock precisa.
+Loopback na placa de referência (MF YUY2 1080p60, fonte de 60 Hz, da tela até o aplicativo):
 
-Detalhes em [docs/evidence/fw1-research-2026-11-28.md](docs/evidence/fw1-research-2026-11-28.md) e
-[docs/evidence/fw2-analysis-2026-11-28.md](docs/evidence/fw2-analysis-2026-11-28.md). O plano e as
-regras de cada etapa estão em [docs/PLAN.md](docs/PLAN.md).
+| Firmware | O que mudou | Média (ms) | p95 (ms) | Travadas/min | Média vs anterior | Média vs fábrica | p95 vs fábrica | Travadas vs fábrica |
+|---|---|---|---|---|---|---|---|---|
+| Fábrica (`Apr 09 2025`) | — | 41,60 | 49,34 | 6,3 | — | — | — | — |
+| FW4.1 | Só a data do build | 39,63 | 48,85 | 6,3 | −4,7 % | −4,7 % | −1,0 % | 0 % |
+| FW4.1b | Rotina adicionada, sem gancho | 41,45 | 49,25 | 9,0 | +4,6 % | −0,4 % | −0,2 % | +43 % |
+| FW4.2 | Rotina ligada ao laço, genlock desligado | 42,25 | 48,66 | 1,3 | +1,9 % | +1,6 % | −1,4 % | −79 % |
+| FW4.3 | Genlock ligado pela HID (volátil), ajustado | 35,98 | 37,67 | 0 | **−14,8 %** | −13,5 % | −23,7 % | −100 % |
+| **FW4.4** | **Genlock ligado de fábrica, soak de 2 h** | **36,45** | **40,90** | **1,0** | +1,3 % | **−12,4 %** | **−17,1 %** | **−84 %** |
+
+- **Do FW4.1 ao FW4.2 a placa se comporta como a de fábrica.** O genlock está desligado em todos
+  eles. As diferenças entre eles, travadas incluídas, vêm da fase livre caindo em pontos diferentes
+  a cada medição, não do firmware.
+- **O ganho vem do genlock (FW4.3).** São cerca de 5 ms a menos na média, os piores quadros ficam
+  bem mais perto da média e as travadas quase somem.
+- **O FW4.4 (o resultado final até agora) mantém esse ganho sem o PC fazer nada.** Num soak de 2 h
+  (431.950 quadros), a média de cada janela de 10 minutos ficou entre 35,95 e 36,99 ms, sem nenhum
+  reinício da placa. A leitura da flash depois dos testes saiu idêntica byte a byte.
+- Do FW4.1 ao FW4.3 os números são de uma medição de 3 minutos; o FW4.4 é uma medição de 2 h. O
+  FW4.3 e a fábrica rodaram em tela cheia exclusiva; a maior parte do FW4.4 rodou numa janela sem
+  borda, o que pode explicar parte do p95 maior. Uma medição de 3 minutos do FW4.4 em tela cheia
+  exclusiva deu 36,56 / 39,88 ms e 1,0 travada por minuto.
+- **Ainda não testado:** fonte de 59,94 Hz (o PS5), entrada 720p e 4K. O total da HDMI até a luz na
+  tela com o FW4.4 ainda não foi medido (fábrica: ~62 ms com o PushFPS).
+
+Detalhes: [FW4.3](docs/evidence/fw4-3-genlock-tuning-2026-11-28.md),
+[FW4.4](docs/evidence/fw4-4-genlock-on-2026-11-28.md), plano e regras de cada etapa em
+[docs/fw4-plan.md](docs/fw4-plan.md) (em inglês).
 
 > **Atenção:** gravar firmware pode inutilizar a placa. Não grave nada sem um backup verificado, e
 > só use imagens feitas para o build exato do seu firmware. Testado em uma única placa; use por sua
@@ -136,8 +161,8 @@ vídeo na entrada HDMI da placa de captura e rodar `lowlat-probe run --output 1`
 
 O roadmap completo está em [docs/ROADMAP.md](docs/ROADMAP.md). Em resumo:
 
-- **Agora:** terminar o genlock no firmware na placa de referência (FW4.1 já gravado e verificado),
-  depois testar a leitura rápida do quadro e o buffer único, com a meta de 20–35 ms da HDMI até a tela.
+- **Agora:** terminar os testes do FW4.4 na placa de referência (59,94 Hz e o PS5), depois testar a
+  leitura rápida do quadro e o buffer único, com a meta de 20–35 ms da HDMI até a tela.
 - **Depois, só se o projeto tiver adesão** da comunidade **e** o resultado na placa atual for bom no
   uso do dia a dia: comprar placas de vendedores diferentes (Mercado Livre, Shopee, AliExpress) e um
   gravador SPI para testar mais chips e firmwares, e fazer um aplicativo simples para quem não tem

@@ -492,7 +492,7 @@ class FlashWriteTests(unittest.TestCase):
         stock = pg.load_backup(pg.BACKUP)
         built = {hashlib.sha256(i).hexdigest() for i in
                  (stock, pg.build_timestamp(stock), pg.build_genlock(stock, hook=False)[0],
-                  pg.build_genlock(stock)[0])}
+                  pg.build_genlock(stock)[0], pg.build_genlock(stock, defaults=pg.FW44_DEFAULTS)[0])}
         self.assertEqual(built, set(fw.KNOWN_IMAGES))
 
     @unittest.skipUnless(os.path.exists(pg.BACKUP), "stock backup not present")

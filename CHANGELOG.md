@@ -12,6 +12,11 @@ versions: [SemVer](https://semver.org/).
 - FW4.1b, FW4.2 and FW4.3 results on the reference card: both images written and verified, both
   boot. With the genlock tuned over HID (target 17 passes, step 3), the loopback mean is 35.98 ms
   with 0 slips in 3 minutes (stock: 41.6 ms, 6.3 slips/min).
+- FW4.4 image (`patch_genlock.py genlock-on`): the genlock turns itself on at power-up with the
+  FW4.3 parameters, with no HID write. On the reference card, a 2 h loopback soak at 60 Hz gave
+  mean 36.45 ms, p95 40.90 and 1.0 slip/min, with 0 restarts. Against stock: mean −12.4 %, p95
+  −17.1 %, slips −84 %. 59.94 Hz and PS5 tests are still open.
+- README: firmware evolution table (stock → FW4.4) with the gains.
 
 ### Fixed
 
