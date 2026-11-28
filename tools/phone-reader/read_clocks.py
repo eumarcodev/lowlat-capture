@@ -171,6 +171,15 @@ def calibrate_digits(images, w, box):
             for x, v in enumerate(seg):
                 if v > thr:
                     lit[base + x] = 1
+    # Rows and columns lit across (almost) the whole box are bright background caught by the
+    # coarse panel box, not digits: clear them.
+    for y in range(ph):
+        if sum(lit[y * pw:(y + 1) * pw]) > 0.85 * pw:
+            lit[y * pw:(y + 1) * pw] = bytes(pw)
+    for x in range(pw):
+        if sum(lit[y * pw + x] for y in range(ph)) > 0.85 * ph:
+            for y in range(ph):
+                lit[y * pw + x] = 0
     cols = [sum(lit[y * pw + x] for y in range(ph)) for x in range(pw)]
     peak = max(cols) or 1
     cells = runs(cols, max(2, peak // 8), max(3, pw // 60))
@@ -179,6 +188,22 @@ def calibrate_digits(images, w, box):
     cells = [c for c in cells if c[0] > 0 and c[1] < pw]
     if not cells:
         return None
+    # Fast-changing neighbours can blur into one run (frame generation blends them): split a
+    # run that spans k digit widths into k cells, using the typical width and gap.
+    if len(cells) >= 3:
+        typical = statistics.median(c[1] - c[0] for c in cells)
+        gaps = [b[0] - a[1] for a, b in zip(cells, cells[1:])]
+        gap = statistics.median(gaps) if gaps else typical / 3
+        split = []
+        for c in cells:
+            k = round((c[1] - c[0] + gap) / (typical + gap))
+            if k >= 2:
+                step = (c[1] - c[0] + gap) / k
+                for i in range(k):
+                    split.append((int(c[0] + i * step), int(c[0] + i * step + step - gap)))
+            else:
+                split.append(c)
+        cells = split
     # A digit that never changed during calibration may be a "1", which lights only its right
     # segments. So build the grid from the right: the last digit always cycles through all
     # segments, and full-width cells give the digit width and pitch.
@@ -200,13 +225,43 @@ def calibrate_digits(images, w, box):
                  for i in range(DIGITS)]
     if cells[0][0] < 0:
         return None
+    # Vertical extent from the dark panel itself, measured in the gaps between digits (where the
+    # panel is dark from top to bottom). This follows a tilted panel (phone perspective); the
+    # digits sit one third of the panel height... (panel = 3 units high, digit = 2 units).
+    ref = images[len(images) // 2]
+
+    def panel_span(x):
+        x = min(max(int(x), 0), pw - 1)
+        best, start = (0, 0, 0), None
+        for y in range(ph + 1):
+            dark = y < ph and ref[(y0 + y) * w + x0 + x] < 128
+            if dark and start is None:
+                start = y
+            elif not dark and start is not None:
+                if y - start > best[0]:
+                    best = (y - start, start, y)
+                start = None
+        return best[1], best[2]
+
+    # Measure at the two outer margins only (between digits, blended frames can leave light
+    # trails) and interpolate linearly in between: perspective tilts the panel edges linearly.
+    gap = max(2, (cells[1][0] - cells[0][1]) if len(cells) > 1 else 4)
+    xl, xr = cells[0][0] - gap / 2.0, cells[-1][1] + gap / 2.0
+    (tl, bl), (tr, br) = panel_span(xl), panel_span(xr)
+
     pts = []
     for (cx0, cx1) in cells:
-        rows = [sum(lit[y * pw + x] for x in range(cx0, cx1)) for y in range(ph)]
-        rr = runs(rows, 1, max(3, ph // 20))
-        if not rr:
-            return None
-        ry0, ry1 = rr[0][0], rr[-1][1]
+        f = ((cx0 + cx1) / 2.0 - xl) / (xr - xl) if xr > xl else 0.5
+        top, bottom = tl + (tr - tl) * f, bl + (br - bl) * f
+        unit = (bottom - top) / 3.0
+        if unit <= 2:
+            rows = [sum(lit[y * pw + x] for x in range(cx0, cx1)) for y in range(ph)]
+            rr = runs(rows, 1, max(3, ph // 20))
+            if not rr:
+                return None
+            ry0, ry1 = rr[0][0], rr[-1][1]
+        else:
+            ry0, ry1 = top + unit / 2.0, top + unit / 2.0 + 2 * unit
         dw, hh = cx1 - cx0, ry1 - ry0
         # Segment thickness is a sixth of the digit width. The measured cell is slightly wider
         # than the digit (camera blur), so sample a little inside the segment centre line.

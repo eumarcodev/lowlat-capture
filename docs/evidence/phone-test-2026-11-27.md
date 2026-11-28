@@ -12,13 +12,21 @@ Videos read automatically with `tools/phone-reader/read_clocks.py`.
 
 | Scenario | Video | Frames read | median | p5 | p95 |
 |---|---|---|---|---|---|
-| A: PushFPS windowed (right half), counter top-left | 60 s | 12,718 of 14,560 | **62 ms** | 49 | 77 |
-| B: PushFPS fullscreen, small counter (30 %) bottom-left on top of it | 51 s | 2,944 of 12,192 | **69 ms** | 52 | 81 |
+| A: PushFPS windowed (right half), counter top-left | 60 s | 12,349 of 14,560 | **62 ms** | 49 | 76 |
+| B: PushFPS fullscreen, small counter (30 %) bottom-left on top of it | 51 s | 10,333 of 12,192 | **66 ms** | 53 | 78 |
+| C: as A, frame generation 2x on (60 -> 120 fps) | 40 s | 5,293 of 9,712 | **72 ms** | 60 | 92 |
 
-The 5-second means move between ~55 and ~79 ms in both videos: the capture card's phase drift
-(up to one frame, see [baseline](baseline-2026-11-27.md)) is larger than the difference between A
-and B. Fullscreen showed no gain. B may be slightly pessimistic: the counter window on top of the
-fullscreen app can stop Windows from using its direct fullscreen path.
+The 5-second means move by up to ~16 ms within each video (A 57-72, B 55-79, C 67-83): the capture
+card's phase drift (up to one frame, see [baseline](baseline-2026-11-27.md)) is as large as the
+differences between scenarios. So:
+
+- **Fullscreen showed no gain** (66 vs 62 ms, within the drift). B may be slightly pessimistic: the
+  counter window on top of the fullscreen app can stop Windows from using its direct fullscreen path.
+- **Frame generation 2x costs about 10 ms** (72 vs 62 ms median): interpolation has to wait for the
+  next real frame before it can show the one in between.
+- For C the generator ran as a borderless window instead of exclusive fullscreen (exclusive
+  fullscreen is dropped whenever another window takes the focus). It is the only window on that
+  display, so Windows should flip it directly; to be confirmed with a loopback run.
 
 ## Split of the delay (scenario A)
 
@@ -37,3 +45,6 @@ fullscreen app can stop Windows from using its direct fullscreen path.
   safe). A digit that stays "1" lights only its right segments and is anchored on its right edge.
 - The units digit is often caught mid-change by the 240 fps camera; the reader takes the nearest
   pattern for that digit only (worth 1 ms). Other digits must match exactly.
+- Digit height comes from the dark panel measured at its two outer margins (linear in between), so
+  a panel tilted by the phone's perspective still reads; digits blurred into one run (frame
+  generation) are split by the typical digit width.
