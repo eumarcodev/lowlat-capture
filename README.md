@@ -10,8 +10,8 @@ on the PC monitor through the capture card. First target: MacroSilicon MS2131-cl
 > single buffer) cuts the card's mean delay by 49 % (41.6 → 21.1 ms) and its stutters by 87 % on the
 > reference card. HDMI in → photons with PushFPS drops from 62 to 46 ms (see
 > [Firmware results](#firmware-results)). Our own viewer (`lowlat-view`) brings the PC side down
-> from ~25 to ~3 ms: ~24 ms self-measured from the source to the screen, still to be confirmed
-> with the phone ([evidence](docs/evidence/viewer-2026-11-28.md)). Nothing here replaces or
+> from ~25 to ~3 ms: HDMI in → photons is **25 ms** (phone, median), against 46 ms with PushFPS and
+> 62 ms with stock ([evidence](docs/evidence/viewer-2026-11-28.md)). Nothing here replaces or
 > modifies Windows drivers.
 
 > **⚠️ Warning: use at your own risk.** The firmware tools (`tools/fw-probe/`) read and can **write**
@@ -23,6 +23,63 @@ on the PC monitor through the capture card. First target: MacroSilicon MS2131-cl
 > (see the [licence](LICENSE)). The measurement tools (`lowlat-probe`, `tools/usb-probe`) only read
 > and never change the card.
 
+## How this project is run: engineering principles and AI
+
+AI writes much of the code and analysis in this project, but nothing here is improvised. The
+problem, the goals, the architecture, the acceptance criteria and the quality rules are mine, and
+the AI works inside them. They are the same rules I apply in my professional work, and each one
+can be checked in the repository itself:
+
+1. **Measure before claiming.** A gain counts only with a real measurement: before and after, on
+   the same PC, port and settings, with medians and percentiles (never a single number) and without
+   the warm-up. When there is no measurable gain, it is reported as such.
+   [CONTRIBUTING](CONTRIBUTING.md) requires `lowlat-probe` results before and after, and the raw
+   logs are in [`docs/evidence/`](docs/evidence/), failed attempts included (FW4.5 and FW4.5b).
+2. **More than one instrument for the same number.** The loopback measures the card. A 240 fps
+   phone video measures the light leaving the screen. `lowlat-view` measures itself, and PresentMon
+   confirms the presentation mode. A new instrument counts only after it has been checked against
+   the physical reference.
+3. **Gates before any irreversible step.** Before a flash write, in this order:
+   - a backup checked by SHA-256;
+   - a volatile experiment on the hardware (the single buffer was proven in RAM before FW4.5c);
+   - tests in an 8051 simulator;
+   - an independent review by another model, which gets only the code and not the conclusions of
+     whoever wrote it;
+   - and last, my approval of each write.
+4. **Done only with evidence.** Nothing is called finished while something is pending. What was not
+   verified is said in so many words (for example, "to be confirmed with the phone").
+5. **Generic, not built for my bench.** Runtime decisions come from what the system reports
+   (tearing support, display output, refresh rate), not from values fixed to my machine. The
+   reference card is a measuring instrument. What was tested only on it is written as such,
+   starting with the warning at the top of this README.
+6. **Architecture with separate responsibilities and a set budget.**
+   - The measurement tools only read and never change the card.
+   - Capture is one library shared by `lowlat-probe` and `lowlat-view`.
+   - Each output has a delay budget, and [PLAN](docs/PLAN.md) holds the go/no-go rules of every
+     phase. An output may not add more than 1 ms (p50) over the raw capture; the viewer adds
+     0.37 ms.
+7. **Team process, even on a personal project.**
+   - Git Flow (`develop` and `main`, one branch per topic, small pull requests) and Conventional
+     Commits with DCO.
+   - Green CI, C++20 with `/W4 /permissive-` and no warnings.
+   - Unit tests for the logic that decides results (stamp and clock decoding, the flash writer, the
+     firmware patches).
+   - Code and commits in English; documentation in Portuguese and English.
+8. **Mistakes in the open.** The AI's mistakes and how they were caught are listed in
+   [AI models used, and the mistakes they made](#ai-models-used-and-the-mistakes-they-made), not
+   erased from the history.
+9. **Cost and continuity.** Every step is checked before waiting on it, because a test that never
+   started must not burn hours of agent time. What each step taught (numbers, pitfalls, procedures)
+   goes into a project memory, [ai-memory](https://github.com/akitaonrails/ai-memory), so any
+   session, from any agent, can continue without losing context.
+
+**Who does what.**
+
+| Who | What |
+|---|---|
+| Me | The problem and the goal (20–35 ms from HDMI to the screen), the architecture and scope decisions, the acceptance criteria, the process rules, the approval of every irreversible step, the hardware and the physical tests |
+| The AI | The research, the firmware analysis, the implementation, the tests, running the measurements and drafting the documentation, always inside these rules and with the result reviewed before it goes into the project |
+
 ## Reference card
 
 The card used in every test, bought on Mercado Livre (Brazil):
@@ -31,6 +88,27 @@ The link is only a reference: I sell nothing and have no relation with the selle
 and the same product can ship with another chip, so check yours: in Device Manager it should show
 as "USB3 Video" with ID `USB\VID_345F&PID_2131` (MacroSilicon MS2131). Despite the "4K" in the
 listing, it captures at most 1080p60 (it accepts a 4K input and scales it down).
+
+### Reference PC and USB port
+
+Every number in this README was measured on this PC:
+
+| Part | What |
+|---|---|
+| Motherboard | Gigabyte B550M AORUS ELITE (BIOS FG) |
+| CPU | AMD Ryzen 7 5700X (8 cores, 16 threads) |
+| RAM | 32 GB DDR4 at 3600 MT/s (2 modules) |
+| GPU | AMD Radeon RX 9070 XT (driver 32.0.32029.2010) |
+| Main monitor | Samsung, 3840×2160 at 165 Hz |
+| Card input | RX 9070 XT DisplayPort output → DP-to-HDMI cable → card HDMI input, 1920×1080 at 60 Hz |
+| OS | Windows 11 Pro Insider Preview, build 26320, inbox drivers only (`usbvideo.sys`), Frame Server left at the Windows default |
+
+**The card is on a rear USB port wired straight to the CPU**: the AMD xHCI controller of the
+Ryzen CPU itself (`VEN_1022&DEV_149C`, ACPI `XHC0`, root port 6), at SuperSpeed 5 Gbps. There is no
+chipset, hub, front panel or add-in controller between the card and the CPU. A hub or a slower
+controller adds its own delay and jitter, so compare results only on the same port. Use
+[`tools/usb-probe/`](tools/usb-probe/) to see which controller and port your card is on, and the
+link speed.
 
 ## Firmware results
 
@@ -168,8 +246,8 @@ closes it; `lowlat-view --help` lists the options).
 ## Roadmap
 
 Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md). In short: test FW4.5c with a real console (the PS5).
-HDMI → photons is 46 ms with FW4.5c and PushFPS. With our own viewer it is ~24 ms self-measured,
-to be confirmed with the phone. After that comes the same work in a PushFPS fork, with a pull
+HDMI → photons is 46 ms with FW4.5c and PushFPS, and 25 ms with our own viewer (phone, median),
+inside the 20–35 ms goal. After that comes the same work in a PushFPS fork, with a pull
 request upstream. More cards from different sellers, an SPI programmer and an end-user app come
 only if the project gets traction and the result on the current card is satisfying in daily use.
 
@@ -201,61 +279,9 @@ Tools used in the analysis:
 - Python 3 stdlib + `ctypes` with the Windows HID API ([`tools/fw-probe/`](tools/fw-probe/)).
 - [Claude Code](https://claude.com/claude-code), the AI agent that ran the research, analysis and
   documentation with the author.
-
-## How this project is run: engineering principles and AI
-
-AI writes much of the code and analysis in this project, but nothing here is improvised. The
-problem, the goals, the architecture, the acceptance criteria and the quality rules are mine, and
-the AI works inside them. They are the same rules I apply in my professional work, and each one
-can be checked in the repository itself:
-
-1. **Measure before claiming.** A gain counts only with a real measurement: before and after, on
-   the same PC, port and settings, with medians and percentiles (never a single number) and without
-   the warm-up. When there is no measurable gain, it is reported as such.
-   [CONTRIBUTING](CONTRIBUTING.md) requires `lowlat-probe` results before and after, and the raw
-   logs are in [`docs/evidence/`](docs/evidence/), failed attempts included (FW4.5 and FW4.5b).
-2. **More than one instrument for the same number.** The loopback measures the card. A 240 fps
-   phone video measures the light leaving the screen. `lowlat-view` measures itself, and PresentMon
-   confirms the presentation mode. A new instrument counts only after it has been checked against
-   the physical reference.
-3. **Gates before any irreversible step.** Before a flash write, in this order:
-   - a backup checked by SHA-256;
-   - a volatile experiment on the hardware (the single buffer was proven in RAM before FW4.5c);
-   - tests in an 8051 simulator;
-   - an independent review by another model, which gets only the code and not the conclusions of
-     whoever wrote it;
-   - and last, my approval of each write.
-4. **Done only with evidence.** Nothing is called finished while something is pending. What was not
-   verified is said in so many words (for example, "to be confirmed with the phone").
-5. **Generic, not built for my bench.** Runtime decisions come from what the system reports
-   (tearing support, display output, refresh rate), not from values fixed to my machine. The
-   reference card is a measuring instrument. What was tested only on it is written as such,
-   starting with the warning at the top of this README.
-6. **Architecture with separate responsibilities and a set budget.**
-   - The measurement tools only read and never change the card.
-   - Capture is one library shared by `lowlat-probe` and `lowlat-view`.
-   - Each output has a delay budget, and [PLAN](docs/PLAN.md) holds the go/no-go rules of every
-     phase. An output may not add more than 1 ms (p50) over the raw capture; the viewer adds
-     0.37 ms.
-7. **Team process, even on a personal project.**
-   - Git Flow (`develop` and `main`, one branch per topic, small pull requests) and Conventional
-     Commits with DCO.
-   - Green CI, C++20 with `/W4 /permissive-` and no warnings.
-   - Unit tests for the logic that decides results (stamp and clock decoding, the flash writer, the
-     firmware patches).
-   - Code and commits in English; documentation in Portuguese and English.
-8. **Mistakes in the open.** The AI's mistakes and how they were caught are listed in the next
-   section, not erased from the history.
-9. **Cost and continuity.** Every step is checked before waiting on it, because a test that never
-   started must not burn hours of agent time. What each step taught (numbers, pitfalls, procedures)
-   goes into a project memory, so any session can continue without losing context.
-
-**Who does what.**
-
-| Who | What |
-|---|---|
-| Me | The problem and the goal (20–35 ms from HDMI to the screen), the architecture and scope decisions, the acceptance criteria, the process rules, the approval of every irreversible step, the hardware and the physical tests |
-| The AI | The research, the firmware analysis, the implementation, the tests, running the measurements and drafting the documentation, always inside these rules and with the result reviewed before it goes into the project |
+- [ai-memory](https://github.com/akitaonrails/ai-memory) 3.4.7 by Fabio Akita: the agent's
+  long-term memory. It keeps the project rules, measured numbers, pitfalls and procedures, and hands
+  the context over from one session to the next.
 
 ## AI models used, and the mistakes they made
 
