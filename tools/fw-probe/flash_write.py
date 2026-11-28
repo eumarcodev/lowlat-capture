@@ -24,7 +24,18 @@ firmware's handlers, see docs/evidence/fw4-0-prep-2026-11-28.md): feature report
 Before flash access: SPI pin mux (volatile, as flash_backup.py).
 
 Procedure: check the image file, read the whole flash twice (must agree and match --expect-current),
-then up to 3 x (erase, wait until erased, write the used pages, read everything back and compare).
+then up to 3 x (erase, wait until erased, realign the firmware's page-write counter (Flasher.realign;
+a write cut off mid-page leaves it shifted and the setup report does not clear it) and erase again
+if that programmed the spare last page, write the used pages except page 0, read those back and
+compare, write page 0 with its 2 signature bytes left FF, read everything back and compare, then
+program only the 3C C3 signature and read page 0 back).
+Signature last: once an attempt's erase is confirmed, a write cut off before the signature leaves
+no valid signature instead of a valid header over an unverified image; the mask ROM should then
+take over as 534D:2130 (untested). Not covered: power loss during the FE chip erase itself (the old
+header may survive over a partly erased body), and during the signature program (2 bytes).
+The F8 handler (0x8F62 -> 0x89E6) sends WREN + page program (02) and polls WIP (0xB9A2) inside the
+request, with no erase, so page 0 can be programmed twice and read right after. Untested on
+hardware: the two-pass page 0 and the realignment.
 A HID error during an attempt counts as a failed attempt: the handle is re-opened and the next
 attempt starts. If all fail, up to 3 x restore the content read at the start. Any other exception
 or Ctrl+C after the first erase ends with the DO-NOT-UNPLUG message.
@@ -60,6 +71,8 @@ SPI_IN = 1 << 5
 ATTEMPTS = 3
 ERASE_TIMEOUT_S = 30.0
 REOPEN_TIMEOUT_S = 20.0
+SIGNATURE = b"\x3c\xc3"  # header bytes 0..1, written last (see program)
+REALIGN_PAGE = FLASH_SIZE - PAGE  # must be FF in every image (check_image); see Flasher.realign
 NEVER = {0xFF}  # deferred erase: needs the main loop, which may be the thing that is broken
 
 KNOWN_IMAGES = {
@@ -201,6 +214,39 @@ class Flasher:
         for offs in range(0, PAGE, 6):
             self._set([0xF8, 0x00] + list(data[offs:offs + 6]))
 
+    def realign(self):
+        """Bring the firmware's F8 byte counter (XDATA 0x0000/0x0001) back to 0.
+
+        The F8 setup report sets address and length but does not clear the counter; only a
+        completed page program does (0x8F62, clear at 0x9006). A page write cut off mid-page (Ctrl+C,
+        HID error, killed process) leaves it non-zero, and every later page would be programmed
+        shifted. Call on an erased flash: zero bytes go to REALIGN_PAGE one report at a time until
+        that page is programmed (counter now 0; the page then needs an erase). 44 reports cover any
+        counter value, also >= 256 with an all-FF old buffer. Simulation of the stock firmware: F7,
+        FE, B5/B6 and C5/C6 do not touch XDATA 0x0000-0x0007, so reading in between is safe. If 44
+        reports program nothing, writes are not working (protection, pin mux) and the counter state
+        is unknown: go on, the body and full read-backs then fail the attempt before the signature.
+        Returns True when the page was programmed."""
+        a = REALIGN_PAGE
+        self._set([0xF8, 0x01, (a >> 16) & 0xFF, (a >> 8) & 0xFF, a & 0xFF, PAGE >> 8, PAGE & 0xFF])
+        for _ in range(PAGE // 6 + 2):
+            self._set([0xF8, 0x00, 0, 0, 0, 0, 0, 0])
+            if self.read_page(a) != b"\xff" * PAGE:
+                return True
+        return False
+
+    def erase_and_wait(self, pages):
+        try:
+            self.erase()
+        except OSError as e:
+            # The erase runs inside the request; the call may stall or time out. Poll anyway.
+            self.log(f"  erase request: {e}; re-opening and polling")
+            self.reopen()
+        if not self.wait_erased(pages):
+            self.log("  erase not confirmed")
+            return False
+        return True
+
     def wait_erased(self, pages):
         deadline = self.clock() + ERASE_TIMEOUT_S
         while self.clock() < deadline:
@@ -218,29 +264,53 @@ class Flasher:
         A HID error is a failed attempt (handle re-opened), never an exception."""
         used = len(image.rstrip(b"\xff"))
         n_pages = (used + PAGE - 1) // PAGE
+        check_pages = [0, max(0, n_pages - 1) * PAGE, REALIGN_PAGE]
+        if not self.erase_and_wait(check_pages):
+            return False
         try:
-            self.erase()
+            hit = self.realign()
         except OSError as e:
-            # The erase runs inside the request; the call may stall or time out. Poll anyway.
-            self.log(f"  erase request: {e}; re-opening and polling")
+            self.log(f"  HID error while realigning the page-write counter: {e}; re-opening")
             self.reopen()
-        if not self.wait_erased([0, max(0, n_pages - 1) * PAGE]):
-            self.log("  erase not confirmed")
+            return False
+        self.log("  page-write counter realigned" if hit else
+                 "  realign: no page program seen in 44 reports; going on, the read-backs decide")
+        if hit and not self.erase_and_wait(check_pages):
             return False
         padded = image + b"\xff" * 6
         try:
-            for p in range(n_pages):
+            # Page 0 (header, 3C C3 signature) goes last, and only after the body reads back
+            # correctly; the signature itself goes after a full read-back (module doc).
+            for p in range(1, n_pages):
                 self.write_page(p * PAGE, padded[p * PAGE:p * PAGE + PAGE + 6])
                 if p % 64 == 0:
                     self.log(f"  page {p}/{n_pages}")
+            for p in range(1, n_pages):
+                a = p * PAGE
+                if self.read_page(a) != image[a:a + PAGE]:
+                    self.log(f"  body read-back differs in page {p}; header not written")
+                    return False
+            # Page 0 in two passes: everything but the 2 signature bytes (left FF), full read-back,
+            # then program only the signature (NOR: programming FF bytes leaves them unchanged).
+            self.log("  body verified; writing page 0 (header) without the signature")
+            unsigned = b"\xff" * len(SIGNATURE) + image[len(SIGNATURE):]
+            page0 = unsigned[:PAGE] + b"\xff" * 6
+            self.write_page(0, page0)
             back = self.read_flash()
+            bad = [i for i in range(FLASH_SIZE) if back[i] != unsigned[i]]
+            if bad:
+                self.log(f"  read-back: {len(bad)} bytes differ, first at {bad[0]:#06x}; "
+                         "signature not written")
+                return False
+            self.log("  everything verified; writing the signature")
+            sig = image[:len(SIGNATURE)] + b"\xff" * (PAGE + 6 - len(SIGNATURE))
+            self.write_page(0, sig)
+            if self.read_page(0) != image[:PAGE]:
+                self.log("  page 0 differs after writing the signature")
+                return False
         except OSError as e:
             self.log(f"  HID error during write/read-back: {e}; re-opening")
             self.reopen()
-            return False
-        bad = [i for i in range(FLASH_SIZE) if back[i] != image[i]]
-        if bad:
-            self.log(f"  read-back: {len(bad)} bytes differ, first at {bad[0]:#06x}")
             return False
         return True
 
@@ -258,6 +328,8 @@ def check_image(img, allow_unknown=False):
         n = pg.verify(img)
     except ValueError as e:
         raise SystemExit(f"image rejected: {e}")
+    if img[REALIGN_PAGE:] != b"\xff" * (FLASH_SIZE - REALIGN_PAGE):
+        raise SystemExit(f"image uses the last page ({REALIGN_PAGE:#06x}), needed blank to realign writes")
     sha = hashlib.sha256(img).hexdigest()
     if sha not in KNOWN_IMAGES and not allow_unknown:
         raise SystemExit(f"image sha256 {sha} is not a known image (KNOWN_IMAGES); "
