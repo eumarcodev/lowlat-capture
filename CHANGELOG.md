@@ -5,6 +5,8 @@ versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-27
+
 ### Added
 
 - `lowlat-probe` (C++20, D3D11, Media Foundation, DirectShow):
@@ -15,6 +17,8 @@ versions: [SemVer](https://semver.org/).
   - `gen` and `counter`: generator-only output and a native millisecond clock for the phone test.
   - `list`: display outputs and capture formats.
 - `docs/measurement.md`: how to run the measurements.
+- `docs/evidence/baseline-2026-11-27.md`: first baseline. Display -> app is 33-49 ms on the
+  MS2131-class card, set by the phase of its unlocked output clock; API paths are equal within noise.
 
 ## [0.1.0] - 2026-11-27
 

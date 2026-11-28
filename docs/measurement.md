@@ -27,7 +27,7 @@ lowlat-probe run --output 1 --backend mf --format mjpeg
 ```
 
 Each run switches that display to exclusive fullscreen 1920×1080@60, draws numbered frames, measures
-for 30 s after a 2 s warm-up and writes `results/<time>-run-<label>.csv` and `.json`.
+for 3 minutes after a 2 s warm-up and writes `results/<time>-run-<label>.csv` and `.json`.
 
 Fields in the summary:
 
@@ -39,7 +39,13 @@ Fields in the summary:
 | `repeated` / `skipped` | Frames delivered twice / never delivered. |
 | `torn` | Captured pictures whose top and bottom come from different source frames. |
 
-Baseline is valid when three runs of the same setup give p50 values within 1 ms of each other.
+Baseline is valid when two runs of the same setup give p50 values within 1 ms of each other.
+
+Why 3 minutes: cheap cards such as the MS2131 class do not lock their output clock to the HDMI
+input. Latency then sits on plateaus that jump by up to one frame (16.7 ms) every time the card
+repeats or drops a frame (`slips` in the summary). A 30-second run sees only a few plateaus and its
+median can move by 9 ms between runs; 3-minute runs agree within 0.3 ms
+([baseline](evidence/baseline-2026-11-27.md)). Compare setups by mean and p50, never by one short run.
 
 Other options: `--gen-size 3840x2160` (does the card's downscaler add delay?), `--seconds`,
 `--label`, `--windowed` (borderless window, less exact timing).

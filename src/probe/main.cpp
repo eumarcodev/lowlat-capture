@@ -19,7 +19,7 @@ using namespace lowlat;
 
 namespace {
 
-constexpr char kVersion[] = "0.2.0-dev";
+constexpr char kVersion[] = "0.2.0";
 
 void usage()
 {
@@ -48,7 +48,7 @@ void usage()
         "  --gen-hz N          generator refresh rate                 (default 60)\n"
         "  --windowed          borderless window instead of exclusive fullscreen\n"
         "  --force             allow exclusive fullscreen on the primary display\n"
-        "  --seconds S         measured duration                      (default 30)\n"
+        "  --seconds S         measured duration                      (default 180)\n"
         "  --warmup S          seconds discarded at the start         (default 2)\n"
         "  --label TEXT        added to the result file names\n"
         "  --out DIR           result folder                          (default results)\n"
@@ -64,7 +64,7 @@ struct Args {
     int genW = 1920, genH = 1080, genHz = 60;
     bool windowed = false;
     bool force = false;
-    double seconds = 30;
+    double seconds = 180;
     double warmup = 2;
     std::string label;
     std::string out = "results";
@@ -337,7 +337,7 @@ int main(int argc, char** argv)
     else if (a.command == "run") rc = cmdRun(a, true);
     else if (a.command == "capture") rc = cmdRun(a, false);
     else if (a.command == "counter" || a.command == "gen") {
-        if (a.seconds == 30) a.seconds = 0;  // default: until Esc
+        if (a.seconds == 180) a.seconds = 0;  // default: until Esc
         rc = cmdCounter(a, a.command == "gen");
     } else usage();
 
