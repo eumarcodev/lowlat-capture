@@ -15,9 +15,14 @@ Modes:
              writes FW44_DEFAULTS (the FW4.3 result) itself, so the genlock is on by default.
              The host turns it off with 0x00 at 0x5C00 (volatile) and retunes with
              host_block_live().
+  genlock-sb FW4.5c: as genlock-on with FW45_DEFAULTS, plus the single buffer: after SBLOCK
+             readings in control (with LOCKTOL 0xFFFF every reading counts, so ~2 s after the
+             stream starts, before the phase is on target), frame-memory window W1 is pointed at
+             W0, and given back when control ends for ~128 ms (or SBMODE 0 / a broken magic). --variant fw45b builds the superseded
+             FW4.5b defaults.
   listing    print the genlock routine's disassembly and the XDATA state layout.
 
-Usage: python -I patch_genlock.py timestamp|length|genlock|genlock-on|listing [--backup PATH] [--out PATH]
+Usage: python -I patch_genlock.py timestamp|length|genlock|genlock-on|genlock-sb|listing [--backup PATH] [--out PATH]
 
 Image format (see flash_backup.info): 0x30-byte header (3C C3, code length BE at 2..3, build
 timestamp at 0x0C..0x0F), code, then header checksum (BE16) and code checksum (BE16). Header
@@ -73,6 +78,15 @@ NWR = S + 0x24       # htotal writes
 DECIDE = S + 0x26    # last decision: 0 base, 1 faster (base-step), 2 slower (base+step)
 TMP = S + 0x28       # scratch 16-bit
 PENDING = S + 0x2A   # 1: htotal written, strobe still to do (F620 bit 0 was set)
+# FW4.5 single buffer (only used by the sb=True routine; zero in FW4.2/FW4.4 blocks)
+SBMODE = S + 0x2B    # 1: single buffer (W1 = W0) once locked; 0: double buffer (stock)
+LOCKCNT = S + 0x2C   # lock count: +1 per reading within LOCKTOL, -FAR_PENALTY per farther one
+SBLOCK = S + 0x2D    # LOCKCNT needed before the single buffer is switched on
+LOCKTOL = S + 0x2E   # a steering reading farther than this (passes) counts as far (0xFFFF: never)
+NSBON = S + 0x38     # single-buffer switch-ons (wraps), for the host to see toggling
+OFFCNT = S + 0x3A    # passes out of control in a row (saturates)
+RELGAP = S + 0x3C    # OFFCNT needed before the single buffer is given back
+FAR_PENALTY = 8      # LOCKCNT lost per far reading (a near one adds 1)
 MAGIC = S + 0x30     # 'G' 'L' 'K' VERSION, then the four complements (8 bytes)
 LOG = S + 0x40       # 32 x 16-bit phase readings (ring)
 STATE_END = S + 0x80
@@ -87,12 +101,17 @@ HT_LO, HT_HI, STROBE = 0xF622, 0xF623, 0xF620   # output htotal (LE), load strob
 BASE = 0x1BC1        # stock htotal base (BE16, 2370 at 1080p60)
 STREAK_LO, STREAK_HI = 0x1C42, 0x1C45           # Timer 1 trim streak counters
 IN_W, IN_H, IN_RATE = 0x22B8, 0x22BA, 0x22EE    # input record: width, height (BE16), rate*100
+# Frame-memory window W1 (3-byte little-endian word addresses). Stock 1080p: start 0x100000, end
+# 0x1FFFFF; W0 is 0x000000-0x0FFFFF. Single buffer = W1 over W0: only the top bytes change.
+W1S, W1E = 0xF594, 0xF587
+W1S_TOP, W1E_TOP = W1S + 2, W1E + 2
 IRAM_FMT, IRAM_FPS = 0x30, 0x32                  # UVC format (2 = YUY2), requested fps
 ACC, B, PSW, DPL, DPH = 0xE0, 0xF0, 0xD0, 0x82, 0x83
 BIT_ET1, BIT_F0 = 0xAB, 0xD5   # IE.3 (Timer 1 interrupt enable), PSW.5 (user flag, saved by push PSW)
 
 # Every XDATA address the routine may write. The simulator enforces this list.
 WRITABLE = set(range(S, STATE_END)) | {HT_LO, HT_HI, STROBE, STREAK_LO, STREAK_HI}
+WRITABLE_SB = WRITABLE | {W1S_TOP, W1E_TOP}   # FW4.5 only
 
 
 # ---------------------------------------------------------------- tiny 8051 assembler
@@ -257,8 +276,102 @@ class Asm:
         self.label(done)
 
 
-def build_routine(org, defaults=None):
+def far_reading(a, dist):
+    """FW4.5, on a steering reading: within LOCKTOL of the target it counts as locked (at 59.94 Hz
+    the loop steers nearly every frame, so in-band readings alone would never add up); farther
+    away it takes FAR_PENALTY off LOCKCNT (floor 0), so a lone outlier reading (seen on the
+    hardware) does not end the single buffer, but a real loss of lock does within ~0.5 s. With
+    the FW4.5c LOCKTOL 0xFFFF no reading is far: LOCKCNT only counts up."""
+    near = a.new("near")
+    done = a.new("lockdone")
+    floor = a.new("lockfloor")
+    a.sub16(None, LOCKTOL, dist)                # C = LOCKTOL < distance
+    a.jnc(near)
+    a.ld(LOCKCNT)
+    a.clr_c()
+    a.subb_imm(FAR_PENALTY)
+    a.jnc(floor)
+    a.clr_a()
+    a.label(floor)
+    a.movx_st()                                 # DPTR still = LOCKCNT
+    a.sjmp(done)
+    a.label(near)
+    lock_count_up(a)
+    a.label(done)
+
+
+def lock_count_up(a):
+    """LOCKCNT += 1, saturating at 255."""
+    sat = a.new("locksat")
+    a.ld(LOCKCNT)
+    a.inc_a()
+    a.jz(sat)
+    a.movx_st()
+    a.label(sat)
+
+
+def sb_release(a, tag):
+    """W1 back to 0x100000-0x1FFFFF, only if it holds exactly our single-buffer values (start
+    00 00 00, end FF FF 0F; top bytes first, the common case leaves after one read). End first,
+    so start <= end after each write."""
+    done = f"sbrel_{tag}"
+    for addr, v in ((W1S_TOP, 0x00), (W1E_TOP, 0x0F), (W1S, 0x00), (W1S + 1, 0x00),
+                    (W1E, 0xFF), (W1E + 1, 0xFF)):
+        a.ld(addr)
+        if v == 0:
+            a.jnz(done)
+        else:
+            a.cjne_imm(v, done)
+    a.st_imm(W1E_TOP, 0x1F)
+    a.st_imm(W1S_TOP, 0x10)
+    a.label(done)
+
+
+def sb_active(a):
+    """FW4.5, once per output frame while in control: SBMODE 0 -> release; single -> keep while
+    LOCKCNT > 0 (far readings take it down), release at 0; double -> switch on when LOCKCNT
+    >= max(SBLOCK, 1) and W1 holds the stock 1080p values (start 00 00 10, end FF FF 1F). Start
+    first, so start <= end after each write. NSBON counts the switch-ons."""
+    a.ld(SBMODE)
+    a.far("jz", "sb_off")
+    a.ld(W1S_TOP)
+    a.jnz("sb_check")
+    a.ld(W1E_TOP)
+    a.cjne_imm(0x0F, "sb_check")
+    a.ld(LOCKCNT)                               # single buffer now: kept while LOCKCNT > 0
+    a.far("jz", "sb_off")
+    a.ljmp("sb_done")
+    a.label("sb_check")
+    a.ld(LOCKCNT)
+    a.far("jz", "sb_done")                      # never on an unlocked count, even with SBLOCK 0
+    a.ld_b(SBLOCK)
+    a.ld(LOCKCNT)
+    a.clr_c()
+    a.subb_dir(B)                               # C = LOCKCNT < SBLOCK
+    a.far("jc", "sb_done")
+    for addr, v in ((W1S, 0x00), (W1S + 1, 0x00), (W1S_TOP, 0x10),
+                    (W1E, 0xFF), (W1E + 1, 0xFF), (W1E_TOP, 0x1F)):
+        a.ld(addr)
+        a.cjne_imm(v, "sb_done_n")
+    a.clr_a()
+    a.st(W1S_TOP)
+    a.st_imm(W1E_TOP, 0x0F)
+    a.inc16(NSBON, saturate=False)
+    a.label("sb_done_n")
+    a.ljmp("sb_done")
+    a.label("sb_off")
+    sb_release(a, "active")
+    a.label("sb_done")
+
+
+def build_routine(org, defaults=None, sb=False):
     """Assemble the genlock routine at code address org. Returns (bytes, labels).
+
+    sb: FW4.5 single buffer. While the genlock is in control and LOCKCNT >= SBLOCK, point
+    W1 at W0 so the reader trails the writer in one buffer; give W1 back when LOCKCNT falls to 0,
+    after RELGAP passes out of control, with SBMODE 0 or a broken magic. sb=False emits exactly the
+    FW4.2/FW4.4 bytes. Only the auto-init values change with defaults; its length (and so the exit
+    address the earlier LJMPs use) can differ by a byte, e.g. FW4.5b vs FW4.5c.
 
     defaults: None (FW4.2: without the host-written magic the routine writes nothing) or a dict of
     host_block() keyword arguments (FW4.4 auto-init: without the magic, e.g. after power-up, the
@@ -344,6 +457,8 @@ def build_routine(org, defaults=None):
     a.mov_a_dir(B)
     a.movx_st()                                 # DPTR = LASTOUT
     a.zero16(OUTCNT)
+    if sb:
+        a.zero16(OFFCNT)                        # a real output frame: back in control
     a.inc16(NOUT, saturate=False)
     a.clr_a()                                   # hold the stock Timer 1 trim off
     a.st(STREAK_LO)
@@ -385,16 +500,21 @@ def build_routine(org, defaults=None):
     a.label("d_ok")
 
     # -- decide: inside the dead band on either side -> base; late -> faster; early -> slower
+    band = "in_band" if sb else "set_base"
     a.sub16(None, DEAD, D)                      # C = DEAD < D
-    a.far("jnc", "set_base")
+    a.far("jnc", band)
     a.sub16(TMP, PERIOD, D)                     # distance to the next target (early side)
     a.sub16(None, DEAD, TMP)
-    a.far("jnc", "set_base")
+    a.far("jnc", band)
     a.sub16(None, D, HALF)                      # C = D < HALF: output late
     a.jc("set_fast")
 
+    to_apply = a.ljmp if sb else a.sjmp
+
     a.label("set_slow")                         # TMP = base + step
     a.st_imm(DECIDE, 2)
+    if sb:
+        far_reading(a, TMP)                     # early side: distance = PERIOD - D (in TMP)
     a.ld(STEP)
     a.anl_imm(0x07)
     a.mov_dir_a(B)
@@ -404,10 +524,12 @@ def build_routine(org, defaults=None):
     a.ld(BASE)
     a.addc_imm(0)
     a.st(TMP)
-    a.sjmp("apply")
+    to_apply("apply")
 
     a.label("set_fast")                         # TMP = base - step
     a.st_imm(DECIDE, 1)
+    if sb:
+        far_reading(a, D)                       # late side: distance = D
     a.ld(STEP)
     a.anl_imm(0x07)
     a.mov_dir_a(B)
@@ -418,7 +540,11 @@ def build_routine(org, defaults=None):
     a.ld(BASE)
     a.subb_imm(0)
     a.st(TMP)
-    a.sjmp("apply")
+    to_apply("apply")
+
+    if sb:
+        a.label("in_band")
+        lock_count_up(a)
 
     a.label("set_base")
     a.st_imm(DECIDE, 0)
@@ -427,10 +553,25 @@ def build_routine(org, defaults=None):
     # -- write htotal only when it differs from the live register (stock code may change it too)
     a.label("apply")
     a.st_imm(ACTIVE, 1)
-    a.sjmp("compare")
+    if sb:
+        sb_active(a)
+        a.ljmp("compare")
+    else:
+        a.sjmp("compare")
 
     # -- leaving control: put the base back once
     a.label("off")
+    if sb:
+        # Out of control for RELGAP passes in a row (~128 ms) before W1 goes back and the lock
+        # count restarts: one late output edge or a transient mode-check failure (seen on the
+        # hardware every few seconds in single-buffer mode) must not end the single buffer.
+        a.inc16(OFFCNT, saturate=True)
+        a.sub16(None, OFFCNT, RELGAP)           # C = OFFCNT < RELGAP
+        a.far("jc", "off_keep")
+        sb_release(a, "off")
+        a.clr_a()
+        a.st(LOCKCNT)
+        a.label("off_keep")
     a.ld(ACTIVE)
     a.far("jz", "exit")
     a.clr_a()
@@ -472,6 +613,8 @@ def build_routine(org, defaults=None):
         # -- FW4.4 auto-init: the host_block() writes (minus its first "break the magic"), straight
         #    line, ascending, magic last. Writes only the state block; leaves at once.
         a.label("autoinit")
+        if sb:
+            sb_release(a, "autoinit")           # magic broken: no lock any more, W1 back first
         dptr = acc = None
         for addr, v in host_block(**defaults)[1:]:
             if dptr is not None and addr == dptr + 1:
@@ -493,7 +636,8 @@ def build_routine(org, defaults=None):
     return a.assemble(), dict(a.labels)
 
 
-def host_block(target, dead, half, period, maxgap, step, strobe_mode=0, enable=False):
+def host_block(target, dead, half, period, maxgap, step, strobe_mode=0, enable=False,
+               sbmode=0, sblock=0, locktol=0, relgap=0):
     """XDATA writes (addr, value) that initialize the state block over HID, in a safe order:
     break the magic first, write parameters and zeroed state, then the magic (complements first)."""
     w = [(MAGIC, 0x00)]
@@ -502,6 +646,10 @@ def host_block(target, dead, half, period, maxgap, step, strobe_mode=0, enable=F
         block[addr - S], block[addr - S + 1] = v >> 8, v & 0xFF
     block[STEP - S] = step & 7
     block[STROBE_MODE - S] = strobe_mode
+    block[SBMODE - S] = sbmode
+    block[SBLOCK - S] = sblock
+    block[LOCKTOL - S], block[LOCKTOL - S + 1] = locktol >> 8, locktol & 0xFF
+    block[RELGAP - S], block[RELGAP - S + 1] = relgap >> 8, relgap & 0xFF
     block[EN - S] = 0xA5 if enable else 0
     for i, v in enumerate(block):
         if not MAGIC <= S + i < MAGIC + 8:
@@ -511,11 +659,13 @@ def host_block(target, dead, half, period, maxgap, step, strobe_mode=0, enable=F
     return w
 
 
-def host_block_live(target, dead, half, period, maxgap, step, strobe_mode=0, enable=False):
+def host_block_live(target, dead, half, period, maxgap, step, strobe_mode=0, enable=False,
+                    sbmode=0, sblock=0, locktol=0, relgap=0):
     """Writes that change the parameters while the magic is in place (FW4.2 after an init, FW4.4
     always): disable first, write parameters and zeroed state, the enable byte last. The magic is
     never broken, so a FW4.4 routine does not re-init with its defaults in the middle."""
-    full = host_block(target, dead, half, period, maxgap, step, strobe_mode, enable)
+    full = host_block(target, dead, half, period, maxgap, step, strobe_mode, enable,
+                      sbmode, sblock, locktol, relgap)
     body = [(addr, v) for addr, v in full if not MAGIC <= addr < MAGIC + 8 and addr != EN]
     return [(EN, 0x00)] + body + [(EN, 0xA5 if enable else 0x00)]
 
@@ -524,6 +674,20 @@ def host_block_live(target, dead, half, period, maxgap, step, strobe_mode=0, ena
 # passes per input frame at 1080p60; loopback mean 35.98 ms, 0 slips/min. Baked into the FW4.4 image.
 FW44_DEFAULTS = dict(target=17, dead=4, half=66, period=133, maxgap=140, step=3, strobe_mode=0,
                      enable=True)
+
+# FW4.5b (written 2026-11-28, superseded): single buffer at target 30 after 120 readings within 16
+# passes (2 ms) of the target; a far reading takes 8 off the count, the single buffer goes back at
+# 0 or after 1024 passes out of control. On the hardware it still toggled (~1.7 switch-ons/min):
+# after the card's occasional late frame the phase really moves, the readings stay far for a few
+# seconds and the release costs 5-11 s of double buffer (docs/evidence/fw4-5-single-buffer-*.md).
+FW45B_DEFAULTS = dict(FW44_DEFAULTS, target=30, sbmode=1, sblock=120, locktol=16, relgap=1024)
+
+# FW4.5c: same control logic (the auto-init is 1 byte shorter), two defaults changed after volatile tests on FW4.5b. LOCKTOL 0xFFFF:
+# no reading is "far", so phase readings never end the single buffer (a phase slip then shows as
+# a few seconds of the previous frame, never a broken one); only 1024 passes out of control, SBMODE
+# 0 or a broken magic give W1 back. Step 5 re-locks after a slip faster than step 3. Measured:
+# mean 21.88 ms, p95 26.13, 1 switch-on in 3 minutes (step 3: 22.13 / 28.45).
+FW45_DEFAULTS = dict(FW45B_DEFAULTS, locktol=0xFFFF, step=5)
 
 
 # ---------------------------------------------------------------- image handling
@@ -568,12 +732,12 @@ def build_timestamp(stock):
     return bytes(img)
 
 
-def build_genlock(stock, hook=True, defaults=None):
+def build_genlock(stock, hook=True, defaults=None, sb=False):
     """FW4.2 image (hook=True) or FW4.1b (hook=False: routine appended, new code length and moved
     checksums, but the stock code never jumps to it); defaults=FW44_DEFAULTS gives FW4.4 (genlock
     on after every power-up, see build_routine)."""
     org = STOCK_CODE_LEN
-    routine, labels = build_routine(org, defaults)
+    routine, labels = build_routine(org, defaults, sb)
     code = bytearray(stock[HEADER_LEN:HEADER_LEN + STOCK_CODE_LEN])
     if code[HOOK_ADDR:HOOK_ADDR + 3] != HOOK_STOCK:
         raise SystemExit("hook site does not hold lcall 0xb525")
@@ -611,15 +775,22 @@ def write_out(path, img):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("mode", choices=["timestamp", "length", "genlock", "genlock-on", "listing"])
+    ap.add_argument("mode", choices=["timestamp", "length", "genlock", "genlock-on", "genlock-sb",
+                                     "listing"])
     ap.add_argument("--backup", default=BACKUP)
     ap.add_argument("--out")
+    ap.add_argument("--variant", choices=["fw42", "fw44", "fw45b", "fw45"], default=None,
+                    help="listing: which routine to print (default fw42); genlock-sb: fw45b builds "
+                         "the superseded FW4.5b")
     a = ap.parse_args()
     stock = load_backup(a.backup)
     if a.mode == "listing":
         sys.path.insert(0, HERE)
         from sim8051 import disasm
-        img, labels = build_genlock(stock)
+        kw = {"fw42": {}, "fw44": dict(defaults=FW44_DEFAULTS),
+              "fw45b": dict(defaults=FW45B_DEFAULTS, sb=True),
+              "fw45": dict(defaults=FW45_DEFAULTS, sb=True)}[a.variant or "fw42"]
+        img, labels = build_genlock(stock, **kw)
         code_len = verify(img)
         code = img[HEADER_LEN:HEADER_LEN + code_len]
         names = {v: k for k, v in labels.items()}
@@ -637,6 +808,14 @@ def main():
         img, labels = build_genlock(stock, hook=False)
         out = a.out or os.path.join(REPO, "fw-backup", f"ms2131_fw41b_length_v{VERSION}.bin")
         print(f"routine appended at {labels['genlock']:#06x} (not called), code length {verify(img):#x}")
+    elif a.mode == "genlock-sb":
+        old = a.variant == "fw45b"
+        defaults = FW45B_DEFAULTS if old else FW45_DEFAULTS
+        img, labels = build_genlock(stock, defaults=defaults, sb=True)
+        name = "fw45b" if old else "fw45c"
+        out = a.out or os.path.join(REPO, "fw-backup", f"ms2131_{name}_single_buffer_v{VERSION}.bin")
+        print(f"genlock entry {labels['genlock']:#06x}, auto-init {labels['autoinit']:#06x}, "
+              f"defaults {defaults}, code length {verify(img):#x}")
     elif a.mode == "genlock-on":
         img, labels = build_genlock(stock, defaults=FW44_DEFAULTS)
         out = a.out or os.path.join(REPO, "fw-backup", f"ms2131_fw44_genlock_on_v{VERSION}.bin")
