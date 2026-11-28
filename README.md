@@ -31,6 +31,7 @@ listing, it captures at most 1080p60 (it accepts a 4K input and scales it down).
 
 | Path | What |
 |---|---|
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | **Roadmap**: what comes next, and what depends on the project getting traction |
 | [`docs/PLAN.md`](docs/PLAN.md) | Project plan: findings, method, phases, go/no-go rules |
 | [`docs/measurement.md`](docs/measurement.md) | How to measure capture latency with `lowlat-probe` |
 | [`docs/tuning.md`](docs/tuning.md) | Which settings matter, with measured effects |
@@ -100,6 +101,13 @@ ctest --preset release
 ```
 
 The binary is `build/release/src/probe/lowlat-probe.exe`.
+
+## Roadmap
+
+Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md). In short: finish the firmware genlock on the
+reference card (FW4.1 written and verified), then test a fast readout and a single buffer, aiming at
+20–35 ms HDMI → photons. More cards from different sellers, an SPI programmer and an end-user app come
+only if the project gets traction and the result on the current card is satisfying in daily use.
 
 ## Contributing
 

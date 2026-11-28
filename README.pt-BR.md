@@ -106,6 +106,7 @@ regras de cada etapa estão em [docs/PLAN.md](docs/PLAN.md).
 
 | Caminho | O quê |
 |---|---|
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | **Roadmap** (em inglês): os próximos passos e o que depende de o projeto ter adesão |
 | [`docs/PLAN.md`](docs/PLAN.md) | Plano do projeto: achados, método, fases, regras de seguir ou parar |
 | [`docs/measurement.md`](docs/measurement.md) | Como medir o atraso da captura com o `lowlat-probe` |
 | [`docs/tuning.md`](docs/tuning.md) | Quais ajustes importam, com os efeitos medidos |
@@ -130,6 +131,17 @@ ctest --preset release
 O executável fica em `build/release/src/probe/lowlat-probe.exe`. Para medir a sua placa, siga
 [docs/measurement.md](docs/measurement.md) (em inglês). O teste básico é ligar uma saída da placa de
 vídeo na entrada HDMI da placa de captura e rodar `lowlat-probe run --output 1`.
+
+## Próximos passos
+
+O roadmap completo está em [docs/ROADMAP.md](docs/ROADMAP.md). Em resumo:
+
+- **Agora:** terminar o genlock no firmware na placa de referência (FW4.1 já gravado e verificado),
+  depois testar a leitura rápida do quadro e o buffer único, com a meta de 20–35 ms da HDMI até a tela.
+- **Depois, só se o projeto tiver adesão** da comunidade **e** o resultado na placa atual for bom no
+  uso do dia a dia: comprar placas de vendedores diferentes (Mercado Livre, Shopee, AliExpress) e um
+  gravador SPI para testar mais chips e firmwares, e fazer um aplicativo simples para quem não tem
+  conhecimento de hardware.
 
 ## Contribuir
 
