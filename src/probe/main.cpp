@@ -7,13 +7,18 @@
 #include <windows.h>
 #include <objbase.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
+
+#include "stamp.h"
 
 using namespace lowlat;
 
@@ -53,7 +58,9 @@ void usage()
         "  --warmup S          seconds discarded at the start         (default 2)\n"
         "  --label TEXT        added to the result file names\n"
         "  --out DIR           result folder                          (default results)\n"
-        "  --snapshot FILE     save the first frame with an unreadable top stamp (PGM, mf only)\n",
+        "  --snapshot FILE     save the first frame with an unreadable top stamp (PGM, mf only)\n"
+        "  --live FILE         run: every 0.5 s append \"qpc_hns median_ms frames\" of the frames captured\n"
+        "                      in that interval, for external control loops\n",
         kVersion);
 }
 
@@ -71,6 +78,7 @@ struct Args {
     double warmup = 2;
     std::string label;
     std::string out = "results";
+    std::string live;
 };
 
 std::wstring widen(const std::string& s)
@@ -115,6 +123,7 @@ bool parseArgs(int argc, char** argv, Args& a)
         else if (k == "--label") a.label = next();
         else if (k == "--out") a.out = next();
         else if (k == "--snapshot") a.cap.snapshotPath = next();
+        else if (k == "--live") a.live = next();
         else if (k == "-h" || k == "--help") return false;
         else {
             std::fprintf(stderr, "error: unknown option %s\n", k.c_str());
@@ -201,6 +210,51 @@ void waitSeconds(double seconds, const Generator* gen)
     }
 }
 
+// Waits until `end` like waitSeconds, and every 0.5 s appends the median display -> app latency of
+// the frames captured in that interval to a.live (one line: "qpc_hns median_ms frames").
+void liveLoop(const Args& a, const Generator& gen, std::mutex& m, const std::vector<CapturedFrame>& frames,
+              int64_t end)
+{
+    FILE* f = std::fopen(a.live.c_str(), "w");
+    if (!f) {
+        std::fprintf(stderr, "warning: cannot open --live file %s\n", a.live.c_str());
+        waitSeconds(hnsToMs(end - nowHns()) / 1000.0, &gen);
+        return;
+    }
+    size_t next = 0;
+    while (nowHns() < end && !gen.quitRequested()) {
+        Sleep(500);
+        std::vector<CapturedFrame> fresh;
+        {
+            std::lock_guard lock(m);
+            fresh.assign(frames.begin() + std::ptrdiff_t(next), frames.end());
+            next = frames.size();
+        }
+        const auto recs = gen.records();
+        std::unordered_map<uint32_t, int64_t> shown;
+        const size_t from = recs.size() > 600 ? recs.size() - 600 : 0;
+        for (size_t i = from; i < recs.size(); ++i) {
+            if (recs[i].displayHns) shown[recs[i].frame & stamp::kValueMask] = recs[i].displayHns;
+        }
+        std::vector<double> lat;
+        for (const auto& c : fresh) {
+            if (!c.top) continue;
+            if (auto it = shown.find(*c.top); it != shown.end()) {
+                const double ms = hnsToMs(c.arrivalHns - it->second);
+                if (ms > 0.0 && ms < 1000.0) lat.push_back(ms);
+            }
+        }
+        double med = NAN;
+        if (!lat.empty()) {
+            std::nth_element(lat.begin(), lat.begin() + std::ptrdiff_t(lat.size() / 2), lat.end());
+            med = lat[lat.size() / 2];
+        }
+        std::fprintf(f, "%lld %.3f %zu\n", static_cast<long long>(nowHns()), med, lat.size());
+        std::fflush(f);
+    }
+    std::fclose(f);
+}
+
 int cmdRun(const Args& a, bool withGenerator)
 {
     if (withGenerator && a.output < 0) {
@@ -269,7 +323,11 @@ int cmdRun(const Args& a, bool withGenerator)
     std::printf("measuring %.0f s (+%.0f s warm-up)...\n", a.seconds, a.warmup);
 
     const int64_t warmupEnd = nowHns() + int64_t(a.warmup * 1e7);
-    waitSeconds(a.warmup + a.seconds, withGenerator ? &gen : nullptr);
+    if (withGenerator && !a.live.empty()) {
+        liveLoop(a, gen, m, frames, nowHns() + int64_t((a.warmup + a.seconds) * 1e7));
+    } else {
+        waitSeconds(a.warmup + a.seconds, withGenerator ? &gen : nullptr);
+    }
 
     backend->stop();
     gen.stop();

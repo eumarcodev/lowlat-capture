@@ -1,0 +1,86 @@
+name: Firmware report (unsupported build)
+description: Your card has a MacroSilicon MS2130/MS2131 chip but a firmware build we do not support yet. Português é bem-vindo.
+title: "[firmware] "
+labels: [firmware-report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. It helps us decide which firmware builds to analyse next.
+        **There is no promise of support**: each build needs its own analysis and testing on a real card.
+
+        **Never attach the firmware file (.bin) or any part of it.** It is the manufacturer's code.
+        The SHA-256 below is enough for us to recognise the build.
+
+        Obrigado pelo relato! **Nunca anexe o arquivo de firmware (.bin)** nem pedaços dele; o SHA-256 basta.
+  - type: input
+    id: card
+    attributes:
+      label: Card name and where it was bought
+      placeholder: "8x Tech 4K USB 3.0, Mercado Livre"
+    validations:
+      required: true
+  - type: input
+    id: vidpid
+    attributes:
+      label: USB VID:PID
+      description: Shown by the app, or Device Manager → Details → Hardware Ids
+      placeholder: "345F:2131"
+    validations:
+      required: true
+  - type: dropdown
+    id: chip
+    attributes:
+      label: Chip
+      options:
+        - MS2131
+        - MS2130
+        - Unknown
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Firmware build string
+      placeholder: "Apr 09 2025"
+    validations:
+      required: true
+  - type: input
+    id: code_len
+    attributes:
+      label: Code length
+      placeholder: "0xf4c7"
+  - type: input
+    id: sha256
+    attributes:
+      label: SHA-256 of the firmware backup
+      description: 64 hex characters. Only the hash, never the file.
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: App or tool version
+      placeholder: "lowlat-capture 0.6.0 / commit"
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: Paste the report the app copied to the clipboard (USB descriptors, formats, Windows build, USB controller and port, latency summary).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: How the card behaves today, which console or source you use, what you would like to improve.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: I did not attach the firmware file or any part of it / Não anexei o arquivo de firmware.
+          required: true
+        - label: I removed personal data (user name, computer name, serial numbers) from the report.
+          required: true
