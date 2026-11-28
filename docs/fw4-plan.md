@@ -113,6 +113,9 @@ the loader or the checksums (longer code), not the routine.
 Gate: as FW4.1 (VERIFIED, boots, `F7` read equals the image, loopback within noise). Owner approval
 before writing.
 
+**Passed 2026-11-28** ([evidence](evidence/fw4-1b-write-test-2026-11-28.md)): verified on attempt 1,
+boots as `345F:2131`, read-back identical, loopback mean 41.45 ms.
+
 ### FW4.2 Genlock routine, disabled by default
 
 Patch (all in the free area after `0xf4c7`):
@@ -155,6 +158,9 @@ Image: `patch_genlock.py genlock` → `fw-backup/ms2131_fw42_genlock_v2.bin`, SH
 Gate: boots with genlock disabled, loopback and PS5 behave like stock (FW4.1 numbers). Owner approval
 before writing.
 
+**Written 2026-11-28** ([evidence](evidence/fw4-2-write-test-2026-11-28.md)): verified on attempt 1,
+boots, read-back identical, loopback mean 42.25 ms, 1.3 slips/min. PS5 check still open.
+
 ### FW4.3 Tuning (volatile, over HID)
 
 Enable the genlock with a HID write, then sweep the target in the loopback, a few HID writes per
@@ -170,6 +176,10 @@ before and after every run. Also check that nothing overwrites `0x5C00–0x5C7F`
 
 Gate: a 3-minute loopback run with mean ≤ 37.5 ms (≥ 3 ms below the F2 mean 41.8, above the noise),
 ≤ 1 slip per minute, no restarts (IRAM `0x48` unchanged).
+
+**Passed 2026-11-28** ([evidence](evidence/fw4-3-genlock-tuning-2026-11-28.md)): 133 passes per input
+frame (0.125 ms/pass); target 17, dead 4, half 66, period 133, maxgap 140, step 3, strobe mode 0:
+mean 35.98 ms, p95 37.67, 0 slips, 0 restarts. Step 2 recovered too slowly from one disturbance.
 
 ### FW4.4 Genlock enabled by default
 
