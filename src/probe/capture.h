@@ -16,6 +16,14 @@ struct CapturedFrame {
     int64_t sampleTimeHns = 0;
     std::optional<uint32_t> top;     // stamp decoded from the top band
     std::optional<uint32_t> bottom;  // stamp decoded from the bottom band
+
+    // Pixels of the frame, only when CaptureOptions::deliverPixels is set (Media Foundation
+    // backend). Valid only for the duration of the sink call: the buffer is locked around it.
+    const uint8_t* pixels = nullptr;
+    int pitch = 0;  // bytes per row of `pixels` (top row first)
+    int width = 0;
+    int height = 0;
+    int layout = 0;  // PixelLayout value
 };
 
 struct CaptureOptions {
@@ -25,6 +33,7 @@ struct CaptureOptions {
     int height = 1080;
     int fps = 60;
     bool decodeStamps = true;
+    bool deliverPixels = false;  // hand the locked frame buffer to the sink (see CapturedFrame::pixels)
     std::string snapshotPath;  // if set: save the luma of the first frame whose top stamp fails (PGM)
 };
 

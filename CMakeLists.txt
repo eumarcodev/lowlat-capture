@@ -20,7 +20,7 @@ endif()
 
 enable_testing()
 
-foreach(dir src/probe tests)
+foreach(dir src/probe src/viewer tests)
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${dir}/CMakeLists.txt)
         add_subdirectory(${dir})
     endif()
