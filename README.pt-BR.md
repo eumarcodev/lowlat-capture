@@ -103,6 +103,39 @@ português.
 - [BertoldVdb](https://github.com/BertoldVdb), pelo
   [ms-tools](https://github.com/BertoldVdb/ms-tools), a pesquisa pioneira nos chips MS21xx.
 
+## Referências
+
+O que usamos para entender como o chip funciona:
+
+| Referência | O que tiramos dela |
+|---|---|
+| [danilobreda/ms2131-1440p-firmware](https://github.com/danilobreda/ms2131-1440p-firmware): [README](https://github.com/danilobreda/ms2131-1440p-firmware/blob/main/README.md), [docs/details.md](https://github.com/danilobreda/ms2131-1440p-firmware/blob/main/docs/details.md) e [tools/ms2131_flash.py](https://github.com/danilobreda/ms2131-1440p-firmware/blob/main/tools/ms2131_flash.py) | Caminho do vídeo no chip (pré-escalador → memória de quadros com buffer duplo → escalador de saída → USB), mapa de registradores (temporização de saída `0xF622`/`0xF620`, janelas do buffer `0xF584`–`0xF596`, PLL da DRAM, divisor do pixel clock `0xF006`), sinais de fase `0xE160`/`0xF1AC`, formato da imagem do firmware (cabeçalho `3C C3`, checksums), protocolo HID e o primeiro genlock em firmware num MS2131 |
+| [steve-m/ms213x_flash](https://github.com/steve-m/ms213x_flash) | Protocolo de leitura e gravação da flash SPI pela HID (base da ferramenta do danilobreda e da nossa `flash_backup.py`) |
+| [BertoldVdb/ms-tools](https://github.com/BertoldVdb/ms-tools) | Arquitetura 8051 + ROM + flash externa dos MS21xx, comandos HID de fábrica (`B5`/`B6` XDATA, `C5`/`C6` SFR, `F7` flash), identificação do chip por `0xF800` e configuração dos pinos SPI |
+| [steve-m/ms2130_patcher](https://github.com/steve-m/ms2130_patcher) | Exemplo de patch de registradores de imagem (nitidez, escala) no MS2130 |
+| [Starainrt/ms213x-rename](https://github.com/Starainrt/ms213x-rename) | Confirma que MS2130 e MS2131 compartilham o formato de firmware (EDID embutido) |
+
+O repositório `sandbox-pokhara/ms21xx-firmware-research`, citado no plano original, não existe mais
+(HTTP 404 em 2026-11-28).
+
+## Ferramentas usadas na análise
+
+- **[REA (reverse-engineer-anything)](https://github.com/morluto/rea)**, versão 6.7.0
+  (`rea-agents`): é a camada de engenharia reversa usada pelo agente de IA deste projeto. Com ela
+  diagnosticamos o ambiente (`doctor`), confirmamos que o Ghidra e o JDK estavam prontos e
+  registramos o servidor MCP no Claude Code (`setup`). O carregador de binário cru da REA 6.7.0
+  ainda não aceita 8051, e as ferramentas de firmware dela dependem do Binwalk no Linux. Por isso a
+  desmontagem rodou no mesmo Ghidra que a REA usa, direto em modo headless.
+- **[Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.4**, linguagem
+  `8051:BE:16:default`, com o script
+  [`tools/fw-probe/ghidra/ExportMs213x.java`](tools/fw-probe/ghidra/ExportMs213x.java): desmonta a
+  partir dos vetores de interrupção e exporta o código decompilado e a listagem (943 funções).
+- **Python 3 (só a biblioteca padrão) + `ctypes`** com a API HID do Windows (`hid.dll`,
+  `setupapi.dll`): leitura de registradores e backup da flash, sem instalar pacotes
+  ([`tools/fw-probe/`](tools/fw-probe/)).
+- **[Claude Code](https://claude.com/claude-code)**, o agente de IA que conduziu a pesquisa, a
+  análise e a documentação junto com o autor.
+
 ## Licença
 
 MIT, veja [LICENSE](LICENSE). Uma futura pasta de plugin do OBS será GPL-2.0-or-later, porque o OBS

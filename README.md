@@ -63,6 +63,30 @@ The binary is `build/release/src/probe/lowlat-probe.exe`.
 See [CONTRIBUTING.md](CONTRIBUTING.md). Card reports (`tools/usb-probe` output plus a latency run)
 are very welcome.
 
+## References and credits
+
+What we used to understand the chip:
+
+| Reference | What it gave us |
+|---|---|
+| [danilobreda/ms2131-1440p-firmware](https://github.com/danilobreda/ms2131-1440p-firmware) by Daniel: [README](https://github.com/danilobreda/ms2131-1440p-firmware/blob/main/README.md), [docs/details.md](https://github.com/danilobreda/ms2131-1440p-firmware/blob/main/docs/details.md), [tools/ms2131_flash.py](https://github.com/danilobreda/ms2131-1440p-firmware/blob/main/tools/ms2131_flash.py) | The main reference: the chip's video path (pre-scaler → double-buffered frame memory → output scaler → USB), register map (output timing `0xF622`/`0xF620`, buffer windows `0xF584`–`0xF596`, DRAM PLL, pixel clock divider `0xF006`), phase signals `0xE160`/`0xF1AC`, firmware image format, HID protocol, and the first firmware genlock on an MS2131 |
+| [steve-m/ms213x_flash](https://github.com/steve-m/ms213x_flash) | SPI flash read/write protocol over HID (basis of our `flash_backup.py`) |
+| [BertoldVdb/ms-tools](https://github.com/BertoldVdb/ms-tools) | MS21xx architecture (8051 + mask ROM + external flash), factory HID commands, chip ID at `0xF800`, SPI pin setup |
+| [steve-m/ms2130_patcher](https://github.com/steve-m/ms2130_patcher) | Example of image register patches (sharpening, scaling) on the MS2130 |
+| [Starainrt/ms213x-rename](https://github.com/Starainrt/ms213x-rename) | MS2130 and MS2131 share the firmware format (embedded EDID) |
+
+Tools used in the analysis:
+
+- [REA](https://github.com/morluto/rea) 6.7.0 (`rea-agents`), the reverse-engineering layer of the AI
+  agent used in this project: environment checks (`doctor`) and MCP registration (`setup`). Its
+  raw-binary loader does not accept 8051 yet, so the disassembly ran on the same Ghidra install
+  directly.
+- [Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.4, `8051:BE:16:default`, with
+  [`tools/fw-probe/ghidra/ExportMs213x.java`](tools/fw-probe/ghidra/ExportMs213x.java).
+- Python 3 stdlib + `ctypes` with the Windows HID API ([`tools/fw-probe/`](tools/fw-probe/)).
+- [Claude Code](https://claude.com/claude-code), the AI agent that ran the research, analysis and
+  documentation with the author.
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE). A future OBS plugin folder will be GPL-2.0-or-later because OBS is GPL;
