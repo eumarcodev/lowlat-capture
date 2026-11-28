@@ -35,9 +35,9 @@ class Card:
 
     def __init__(self, passes_per_s=2000, in_hz=60.0, jitter=0.0, phase_ms=5.0, seed=1,
                  toggle_prob=1.0, step=3, enabled=True, target_frac=0.3, dead_passes=1,
-                 strobe_mode=1, stock_strobe_s=0.25, host_init=True):
+                 strobe_mode=1, stock_strobe_s=0.25, host_init=True, defaults=None):
         self.rng = random.Random(seed)
-        routine, labels = pg.build_routine(pg.STOCK_CODE_LEN)
+        routine, labels = pg.build_routine(pg.STOCK_CODE_LEN, defaults)
         code = bytearray(0x10000)
         code[pg.STOCK_CODE_LEN:pg.STOCK_CODE_LEN + len(routine)] = routine
         code[pg.B525] = 0x22                      # stand-in for the stock 0xb525: RET
@@ -384,11 +384,16 @@ class GenlockTests(unittest.TestCase):
         self.assertLess(card.max_steps, MAX_STEPS)
 
     def test_static_structure(self):
+        for defaults in (None, pg.FW44_DEFAULTS):
+            with self.subTest(defaults=defaults is not None):
+                self._static_structure(defaults)
+
+    def _static_structure(self, defaults):
         # No calls, no loops (no backward branch), the only way out is the tail jump to 0xb525,
         # and EA (bit 0xAF) is never touched.
         from sim8051 import decode
         org = pg.STOCK_CODE_LEN
-        routine, labels = pg.build_routine(org)
+        routine, labels = pg.build_routine(org, defaults)
         code = bytearray(0x10000)
         code[org:org + len(routine)] = routine
         a, back, outside, ops = org, [], [], set()
@@ -408,6 +413,127 @@ class GenlockTests(unittest.TestCase):
         self.assertEqual(outside, [pg.B525])
         self.assertFalse(ops & {"LCALL", "ACALL", "RET", "RETI", "JMP"})
         self.assertTrue(routine.endswith(bytes([0x02, pg.B525 >> 8, pg.B525 & 0xFF])))
+
+    # ---- FW4.4 auto-init (defaults baked into the routine)
+    P44 = 133 * 60                                  # passes/s that match the baked period
+
+    def _card44(self, **kw):
+        kw.setdefault("passes_per_s", self.P44)
+        kw.setdefault("in_hz", 60.0)
+        kw.setdefault("phase_ms", 8.0)
+        return Card(host_init=False, defaults=pg.FW44_DEFAULTS, **kw)
+
+    def _block(self, card):
+        return bytes(card.cpu.x[pg.S:pg.STATE_END])
+
+    def expected_block(self):
+        b = bytearray(pg.STATE_END - pg.S)
+        for addr, v in pg.host_block(**pg.FW44_DEFAULTS):
+            b[addr - pg.S] = v
+        return bytes(b)
+
+    def test_autoinit_from_random_ram(self):
+        for seed in range(20):
+            card = self._card44(seed=seed)
+            card.advance(1 / card.p)
+            writes = card.run_pass()
+            self.assertEqual(self._block(card), self.expected_block(), f"seed {seed}")
+            self.assertFalse(any(a in (pg.HT_LO, pg.HT_HI, pg.STROBE) for a, _ in writes))
+            self.assertEqual(writes[-1], (pg.MAGIC, pg.MAGIC_BYTES[0]))      # magic completed last
+            self.assertTrue(all(pg.S <= a < pg.STATE_END for a, _ in writes))
+            n = len(writes)
+            card.advance(1 / card.p)
+            self.assertLess(len(card.run_pass()), n)                          # no second init
+
+    def test_autoinit_converges_and_holds_60(self):
+        card = self._card44()
+        card.run(6.0)
+        errs = []
+        for _ in range(20):
+            card.run(0.05)
+            errs.append(abs(card.phase_err_ms()))
+        self.assertLess(max(errs), 1.5)
+        self.assertEqual(card.n_strobes, 0)                                   # strobe mode 0
+
+    def test_autoinit_converges_5994(self):
+        card = self._card44(in_hz=59.94)
+        card.run(8.0)
+        errs = []
+        for _ in range(20):
+            card.run(0.05)
+            errs.append(abs(card.phase_err_ms()))
+        self.assertLess(max(errs), 1.5)
+
+    def test_autoinit_host_disable_keeps_off(self):
+        card = self._card44()
+        card.run(3.0)
+        card.cpu.x[pg.EN] = 0
+        card.run(0.2)
+        self.assertEqual(card.reg(), BASE_H)
+        n = len(card.writes)
+        card.run(1.0)
+        self.assertEqual(len(card.writes), n)
+        self.assertEqual(card.cpu.x[pg.EN], 0)                                # not re-enabled
+
+    def test_autoinit_after_broken_magic(self):
+        card = self._card44()
+        card.run(1.0)
+        card.cpu.x[pg.MAGIC + 3] ^= 0x10
+        card.cpu.x[pg.TARGET + 1] = 99
+        card.advance(1 / card.p)
+        card.run_pass()
+        self.assertEqual(self._block(card), self.expected_block())
+
+    def test_live_block_never_reinits(self):
+        card = self._card44()
+        card.run(1.0)
+        w = pg.host_block_live(target=30, dead=2, half=66, period=133, maxgap=140, step=2,
+                               strobe_mode=0, enable=True)
+        self.assertEqual(w[0], (pg.EN, 0))
+        self.assertEqual(w[-1], (pg.EN, 0xA5))
+        self.assertFalse(any(pg.MAGIC <= a < pg.MAGIC + 8 for a, _ in w))
+        for addr, v in w:                          # one HID write per main-loop pass
+            card.cpu.x[addr] = v
+            card.advance(1 / card.p)
+            card.run_pass()
+        self.assertEqual(card.get16(pg.TARGET), 30)
+        self.assertEqual(card.cpu.x[pg.STEP], 2)
+        card.run(4.0)
+        self.assertLess(abs(card.phase_err_ms()), 1.5)
+
+    def test_autoinit_wrong_mode_does_nothing(self):
+        for name, change in {"fps30": lambda c: c.cpu.iram.__setitem__(pg.IRAM_FPS, 30),
+                             "mjpeg": lambda c: c.cpu.iram.__setitem__(pg.IRAM_FMT, 1),
+                             "720p": lambda c: c.cpu.x.__setitem__(pg.IN_H + 1, 0xD0)}.items():
+            card = self._card44()
+            change(card)
+            card.run(1.0)
+            self.assertEqual(card.writes, [], name)
+            self.assertEqual(self._block(card)[pg.MAGIC - pg.S:pg.MAGIC - pg.S + 8], pg.MAGIC_BYTES)
+
+    def test_autoinit_strobe_mode1_never_reinits(self):
+        # The strobe path must jump to exit, not fall into the auto-init block.
+        card = self._card44(stock_strobe_s=0)
+        card.run(0.5)
+        for addr, v in pg.host_block_live(target=17, dead=4, half=66, period=133, maxgap=140,
+                                          step=3, strobe_mode=1, enable=True):
+            card.cpu.x[addr] = v
+        inits = 0
+        for _ in range(int(3.0 * card.p)):
+            card.advance(1 / card.p)
+            w = card.run_pass()
+            inits += sum(1 for a, _ in w if a == pg.MAGIC)
+        self.assertGreater(card.n_strobes, 0)
+        self.assertEqual(inits, 0)
+
+    def test_fw42_routine_unchanged_by_defaults_option(self):
+        import hashlib
+        if os.path.exists(pg.BACKUP):
+            img, _ = pg.build_genlock(pg.load_backup(pg.BACKUP))
+            self.assertEqual(hashlib.sha256(img).hexdigest(),
+                             "8ed74fc3c0dddc84d37cc575cd5b20526733a5e720ef5a6b1c3a24f08b5d9ca5")
+        self.assertNotEqual(pg.build_routine(pg.STOCK_CODE_LEN)[0],
+                            pg.build_routine(pg.STOCK_CODE_LEN, pg.FW44_DEFAULTS)[0])
 
     def test_max_path_length(self):
         card, _, _ = self._converges(59.94, step=7, seconds=1.0)
@@ -446,6 +572,17 @@ class ImageTests(unittest.TestCase):
                          self.stock[pg.HEADER_LEN:pg.HEADER_LEN + pg.STOCK_CODE_LEN])
         diff = [i for i in range(len(img)) if img[i] != full[i]]
         self.assertEqual(diff, [hook + 1, hook + 2] + [i for i in diff if i >= pg.HEADER_LEN + n])
+
+    def test_fw44_image(self):
+        img, labels = pg.build_genlock(self.stock, defaults=pg.FW44_DEFAULTS)
+        fw42, _ = pg.build_genlock(self.stock)
+        n = pg.verify(img)
+        self.assertLessEqual(n, pg.MAX_CODE_LEN)
+        hook = pg.HEADER_LEN + pg.HOOK_ADDR
+        self.assertEqual(img[hook:hook + 3], fw42[hook:hook + 3])
+        self.assertEqual(img[pg.HEADER_LEN:pg.HEADER_LEN + pg.STOCK_CODE_LEN],
+                         fw42[pg.HEADER_LEN:pg.HEADER_LEN + pg.STOCK_CODE_LEN])
+        self.assertEqual(img[0xFF00:], b"\xff" * 256)            # flash_write's realign page
 
     def test_refuses_other_image(self):
         import tempfile

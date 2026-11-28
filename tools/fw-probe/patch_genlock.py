@@ -11,9 +11,13 @@ Modes:
   genlock    FW4.2: hook at main-loop address 0x5110 (lcall 0xb525 -> lcall GENLOCK) plus the
              genlock routine appended after the stock code (0xf4c7). Disabled by default; enabled
              by writing 0xA5 to XDATA 0x5C00 over HID (volatile).
+  genlock-on FW4.4: as genlock, plus auto-init: without the magic (every power-up) the routine
+             writes FW44_DEFAULTS (the FW4.3 result) itself, so the genlock is on by default.
+             The host turns it off with 0x00 at 0x5C00 (volatile) and retunes with
+             host_block_live().
   listing    print the genlock routine's disassembly and the XDATA state layout.
 
-Usage: python -I patch_genlock.py timestamp|length|genlock|listing [--backup PATH] [--out PATH]
+Usage: python -I patch_genlock.py timestamp|length|genlock|genlock-on|listing [--backup PATH] [--out PATH]
 
 Image format (see flash_backup.info): 0x30-byte header (3C C3, code length BE at 2..3, build
 timestamp at 0x0C..0x0F), code, then header checksum (BE16) and code checksum (BE16). Header
@@ -39,8 +43,9 @@ B525 = 0xB525
 
 # ---------------------------------------------------------------- XDATA state (0x5C00-0x5C7F)
 # Verified as plain RAM, unreferenced by the stock code and not aliased (FW4.0). Power-on content is
-# random. The routine never initializes it: the host writes the whole block over HID (host_block())
-# and the 8-byte magic last. Without the magic the routine writes nothing at all.
+# random. FW4.2: the routine never initializes it; the host writes the whole block over HID
+# (host_block()) and the 8-byte magic last; without the magic the routine writes nothing at all.
+# FW4.4 (genlock-on): without the magic the routine writes FW44_DEFAULTS itself (auto-init).
 # All 16-bit values big-endian.
 S = 0x5C00
 EN = S + 0x00        # 0xA5 = enabled; anything else = disabled (base restored once if we steered)
@@ -252,8 +257,12 @@ class Asm:
         self.label(done)
 
 
-def build_routine(org):
-    """Assemble the genlock routine at code address org. Returns (bytes, labels)."""
+def build_routine(org, defaults=None):
+    """Assemble the genlock routine at code address org. Returns (bytes, labels).
+
+    defaults: None (FW4.2: without the host-written magic the routine writes nothing) or a dict of
+    host_block() keyword arguments (FW4.4 auto-init: without the magic, e.g. after power-up, the
+    routine writes that block itself, magic last, and leaves; control starts on the next pass)."""
     a = Asm(org)
     a.label("genlock")
     # Runs before 0xb525 each main-loop pass and ends in a tail jump to it, so 0xb525 runs at the
@@ -263,8 +272,8 @@ def build_routine(org):
     a.push(B)
     a.push(PSW)
 
-    # -- the host must have written the block: 8-byte magic (power-on RAM is random). Without it,
-    #    leave at once and write nothing.
+    # -- the block must hold the 8-byte magic (power-on RAM is random). Without it: FW4.2 leaves at
+    #    once and writes nothing; FW4.4 writes its defaults (autoinit) and leaves.
     a.mov_dptr(MAGIC)
     for k, v in enumerate(MAGIC_BYTES):
         if k:
@@ -273,7 +282,7 @@ def build_routine(org):
         a.cjne_imm(v, "exit_m")
     a.sjmp("strobe_pending")
     a.label("exit_m")
-    a.ljmp("exit")
+    a.ljmp("autoinit" if defaults is not None else "exit")
 
     # -- a strobe left from an earlier pass (0xF620 bit 0 was still set then)
     a.label("strobe_pending")
@@ -458,6 +467,25 @@ def build_routine(org):
     a.label("do_strobe")
     a.st_imm(STROBE, 1)
 
+    if defaults is not None:
+        a.ljmp("exit")
+        # -- FW4.4 auto-init: the host_block() writes (minus its first "break the magic"), straight
+        #    line, ascending, magic last. Writes only the state block; leaves at once.
+        a.label("autoinit")
+        dptr = acc = None
+        for addr, v in host_block(**defaults)[1:]:
+            if dptr is not None and addr == dptr + 1:
+                a.inc_dptr()
+            elif addr != dptr:
+                a.mov_dptr(addr)
+            if v != acc:
+                if v == 0:
+                    a.clr_a()
+                else:
+                    a.mov_a_imm(v)
+            a.movx_st()
+            dptr, acc = addr, v
+
     a.label("exit")
     a.pop(PSW)
     a.pop(B)
@@ -481,6 +509,21 @@ def host_block(target, dead, half, period, maxgap, step, strobe_mode=0, enable=F
     order = list(range(4, 8)) + list(range(1, 4)) + [0]
     w += [(MAGIC + k, MAGIC_BYTES[k]) for k in order]
     return w
+
+
+def host_block_live(target, dead, half, period, maxgap, step, strobe_mode=0, enable=False):
+    """Writes that change the parameters while the magic is in place (FW4.2 after an init, FW4.4
+    always): disable first, write parameters and zeroed state, the enable byte last. The magic is
+    never broken, so a FW4.4 routine does not re-init with its defaults in the middle."""
+    full = host_block(target, dead, half, period, maxgap, step, strobe_mode, enable)
+    body = [(addr, v) for addr, v in full if not MAGIC <= addr < MAGIC + 8 and addr != EN]
+    return [(EN, 0x00)] + body + [(EN, 0xA5 if enable else 0x00)]
+
+
+# FW4.3 result (docs/evidence/fw4-3-genlock-tuning-2026-11-28.md, one 3-minute gate run): 133
+# passes per input frame at 1080p60; loopback mean 35.98 ms, 0 slips/min. Baked into the FW4.4 image.
+FW44_DEFAULTS = dict(target=17, dead=4, half=66, period=133, maxgap=140, step=3, strobe_mode=0,
+                     enable=True)
 
 
 # ---------------------------------------------------------------- image handling
@@ -525,11 +568,12 @@ def build_timestamp(stock):
     return bytes(img)
 
 
-def build_genlock(stock, hook=True):
+def build_genlock(stock, hook=True, defaults=None):
     """FW4.2 image (hook=True) or FW4.1b (hook=False: routine appended, new code length and moved
-    checksums, but the stock code never jumps to it)."""
+    checksums, but the stock code never jumps to it); defaults=FW44_DEFAULTS gives FW4.4 (genlock
+    on after every power-up, see build_routine)."""
     org = STOCK_CODE_LEN
-    routine, labels = build_routine(org)
+    routine, labels = build_routine(org, defaults)
     code = bytearray(stock[HEADER_LEN:HEADER_LEN + STOCK_CODE_LEN])
     if code[HOOK_ADDR:HOOK_ADDR + 3] != HOOK_STOCK:
         raise SystemExit("hook site does not hold lcall 0xb525")
@@ -567,7 +611,7 @@ def write_out(path, img):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("mode", choices=["timestamp", "length", "genlock", "listing"])
+    ap.add_argument("mode", choices=["timestamp", "length", "genlock", "genlock-on", "listing"])
     ap.add_argument("--backup", default=BACKUP)
     ap.add_argument("--out")
     a = ap.parse_args()
@@ -593,6 +637,11 @@ def main():
         img, labels = build_genlock(stock, hook=False)
         out = a.out or os.path.join(REPO, "fw-backup", f"ms2131_fw41b_length_v{VERSION}.bin")
         print(f"routine appended at {labels['genlock']:#06x} (not called), code length {verify(img):#x}")
+    elif a.mode == "genlock-on":
+        img, labels = build_genlock(stock, defaults=FW44_DEFAULTS)
+        out = a.out or os.path.join(REPO, "fw-backup", f"ms2131_fw44_genlock_on_v{VERSION}.bin")
+        print(f"genlock entry {labels['genlock']:#06x}, auto-init {labels['autoinit']:#06x}, "
+              f"defaults {FW44_DEFAULTS}, code length {verify(img):#x}")
     else:
         img, labels = build_genlock(stock)
         out = a.out or os.path.join(REPO, "fw-backup", f"ms2131_fw42_genlock_v{VERSION}.bin")
