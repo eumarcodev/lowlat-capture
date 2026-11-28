@@ -194,10 +194,8 @@ Gate: all pass. Then publish the patch script with the measured results.
 **Partly done 2026-11-28** ([evidence](evidence/fw4-4-genlock-on-2026-11-28.md)): the image auto-inits
 the FW4.3 parameters at power-up and was written and read back byte-identical. At 60 Hz, three
 3-minute runs gave a mean of 36.6–37.4 ms. A 2 h soak gave mean 36.45, p95 40.90, 1.0 slip/min and
-0 restarts. MJPEG and 30 fps capture are untouched. Still open:
-- the 59.94 Hz loopback and the 720p and 4K input runs (exclusive fullscreen failed while the PC
-  was unattended);
-- the PS5 checks.
+0 restarts. MJPEG and 30 fps capture are untouched. Attended reruns: 59.94 Hz gives a mean of 36.6–37.1 ms,
+4K input is held, 720p input stays stock. Still open: the PS5 checks.
 
 ## Open questions
 

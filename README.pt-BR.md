@@ -116,8 +116,11 @@ Loopback na placa de referência (MF YUY2 1080p60, fonte de 60 Hz, da tela até 
   FW4.3 e a fábrica rodaram em tela cheia exclusiva; a maior parte do FW4.4 rodou numa janela sem
   borda, o que pode explicar parte do p95 maior. Uma medição de 3 minutos do FW4.4 em tela cheia
   exclusiva deu 36,56 / 39,88 ms e 1,0 travada por minuto.
-- **Ainda não testado:** fonte de 59,94 Hz (o PS5), entrada 720p e 4K. O total da HDMI até a luz na
-  tela com o FW4.4 ainda não foi medido (fábrica: ~62 ms com o PushFPS).
+- **Outras entradas:** uma fonte de 59,94 Hz dá o mesmo resultado (média de 36,6–37,1 ms). A entrada
+  4K também é travada (36,85 ms). A entrada 720p fica como a de fábrica (o genlock só roda com
+  entrada 1080p).
+- **Ainda não testado:** um console de verdade (PS5) e o total da HDMI até a luz na tela com o
+  FW4.4 (fábrica: ~62 ms com o PushFPS).
 
 Detalhes: [FW4.3](docs/evidence/fw4-3-genlock-tuning-2026-11-28.md),
 [FW4.4](docs/evidence/fw4-4-genlock-on-2026-11-28.md), plano e regras de cada etapa em
@@ -161,7 +164,7 @@ vídeo na entrada HDMI da placa de captura e rodar `lowlat-probe run --output 1`
 
 O roadmap completo está em [docs/ROADMAP.md](docs/ROADMAP.md). Em resumo:
 
-- **Agora:** terminar os testes do FW4.4 na placa de referência (59,94 Hz e o PS5), depois testar a
+- **Agora:** terminar os testes do FW4.4 na placa de referência (o PS5), depois testar a
   leitura rápida do quadro e o buffer único, com a meta de 20–35 ms da HDMI até a tela.
 - **Depois, só se o projeto tiver adesão** da comunidade **e** o resultado na placa atual for bom no
   uso do dia a dia: comprar placas de vendedores diferentes (Mercado Livre, Shopee, AliExpress) e um

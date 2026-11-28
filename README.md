@@ -57,8 +57,10 @@ Loopback on the reference card (MF YUY2 1080p60, 60 Hz source, display → app):
 - FW4.1 to FW4.3 are single 3-minute runs; FW4.4 is a 2 h run. FW4.3 and stock ran in exclusive
   fullscreen, while most FW4.4 runs ran in a borderless window, which may explain part of its higher
   p95. A 3-minute FW4.4 run in exclusive fullscreen gave 36.56 / 39.88 ms / 1.0 slips per minute.
-- **Not tested yet:** a 59.94 Hz source (the PS5), 720p and 4K input. HDMI → photons with FW4.4 has
-  not been measured yet (stock: ~62 ms with PushFPS).
+- **Other inputs:** a 59.94 Hz source gives the same result (mean 36.6–37.1 ms). A 4K input is held
+  too (36.85 ms). A 720p input is left as stock (the genlock only runs with a 1080p input).
+- **Not tested yet:** a real console (PS5) and HDMI → photons with FW4.4 (stock: ~62 ms with
+  PushFPS).
 
 Details: [FW4.3](docs/evidence/fw4-3-genlock-tuning-2026-11-28.md),
 [FW4.4](docs/evidence/fw4-4-genlock-on-2026-11-28.md), plan and gates in
@@ -142,7 +144,7 @@ The binary is `build/release/src/probe/lowlat-probe.exe`.
 ## Roadmap
 
 Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md). In short: finish the FW4.4 tests on the reference
-card (59.94 Hz and the PS5), then test a fast readout and a single buffer, aiming at 20–35 ms
+card (the PS5), then test a fast readout and a single buffer, aiming at 20–35 ms
 HDMI → photons. More cards from different sellers, an SPI programmer and an end-user app come
 only if the project gets traction and the result on the current card is satisfying in daily use.
 

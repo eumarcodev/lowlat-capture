@@ -15,11 +15,15 @@ versions: [SemVer](https://semver.org/).
 - FW4.4 image (`patch_genlock.py genlock-on`): the genlock turns itself on at power-up with the
   FW4.3 parameters, with no HID write. On the reference card, a 2 h loopback soak at 60 Hz gave
   mean 36.45 ms, p95 40.90 and 1.0 slip/min, with 0 restarts. Against stock: mean −12.4 %, p95
-  −17.1 %, slips −84 %. 59.94 Hz and PS5 tests are still open.
+  −17.1 %, slips −84 %. 59.94 Hz and 4K input are held as well; the PS5 test is still open.
 - README: firmware evolution table (stock → FW4.4) with the gains.
 
 ### Fixed
 
+- `lowlat-probe`: exclusive fullscreen failed with `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE` on every
+  run after the first in a script (the Windows foreground lock), so the generator silently fell
+  back to a borderless window at the desktop rate. It now takes the focus through the foreground
+  thread's input queue and retries.
 - `tools/fw-probe/flash_write.py`: a write cut off mid-page left the firmware's page-write byte
   counter shifted (the setup report does not clear it), so every later write, the restore
   included, programmed shifted pages. The writer now realigns the counter on the erased flash

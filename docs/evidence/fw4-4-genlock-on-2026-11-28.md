@@ -51,11 +51,15 @@ Mean, p95, p99 and max are in ms.
    then jumped by 1286 frames. The run before and the run after are normal, and the status in
    between shows no restart. This was most likely the generator window being covered, not the
    card. Outside that window the run had 3 slips.
-2. **Not a 59.94 Hz test.** From the second run on, exclusive fullscreen failed (most likely because
-   the screen locked or slept while the owner was away). The generator fell back to a borderless
-   window at the desktop rate (60 Hz), so `--gen-hz 59.94` and `--gen-size` had no effect. For the
-   same reason the 720p and 4K input runs read no stamps and are **not results**. 59.94 Hz, 720p and
-   4K input are still open.
+2. **Not a 59.94 Hz test.** From the second run on, exclusive fullscreen failed with
+   `0x887A0022`, `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE`. The generator fell back to a borderless
+   window at the desktop rate (60 Hz), so `--gen-hz 59.94` and `--gen-size` had no effect, and the
+   720p and 4K input runs read no stamps. These runs are **not results**.
+   - First guess: the screen locked or slept. The attended reruns showed the same failure with the
+     owner at the PC, so the real cause is the Windows foreground lock. After the first run, the
+     generator window could no longer take the focus.
+   - Fixed in `generator.cpp`: the generator now attaches to the foreground thread's input and
+     retries. The valid reruns are below.
 3. The 30 fps capture of a 60 Hz source skips every other frame by design; the slip count means
    nothing there. Its mean of 62.7 ms is close to stock at 30 fps (60.4 ms, 3 min). The genlock
    was tuned for 60 fps output and does not help here. It caused no restart in this mode.
@@ -100,6 +104,29 @@ At the end, `flash_backup.py` read the whole flash. The read-back was byte-ident
 same SHA-256, header checksum ok, code checksum ok. The read-back leaves the SPI pins muxed, so the
 card needs a re-plug before the next use.
 
+## Attended reruns (09:43–10:13, after a re-plug)
+
+The genlock came up by itself again after the re-plug (magic ok, enable `0xa5`, 0 restarts).
+
+| Run | Generator | Mean | p95 | Slips/min |
+|---|---|---|---|---|
+| 59.94-1, 3 min | 59.940 Hz exclusive | 36.88 | 41.55 | 1.0 |
+| 59.94-a, 1 min (fixed probe) | 59.940 Hz exclusive | 37.07 | 48.26 | 4.0 |
+| 59.94-b, 1 min (fixed probe) | 59.940 Hz exclusive | 36.62 | 39.02 | 3.0 |
+| 720p input, 1 min | 1280x720 exclusive | 42.09 | 48.79 | 5.0 |
+| 4K input, 1 min | 3840x2160 exclusive | 36.85 | 40.44 | 0 |
+| 60 Hz, 10 min (old probe) | borderless window | 37.09 | 44.95 | 1.8 |
+
+Mean, p95 and slips as above; slip counts from 1-minute runs are a handful of events. The probe fix
+landed after the 10-minute run, which is why that one ran in a borderless window.
+
+- **59.94 Hz works:** the same mean as at 60 Hz. The fixed `period 133` holds a 59.94 Hz source.
+- **720p input is untouched:** the routine only runs with a 1920x1080 input, so the card behaves as
+  stock and free-runs (mean 42.09, close to the stock 41.6).
+- **4K input is held** like 1080p.
+- The 10-minute borderless run again had a higher p95 (44.95) than the exclusive runs. That fits
+  the generator, not the card.
+
 ## Gate status
 
 From the FW4.4 gate in [fw4-plan.md](../fw4-plan.md):
@@ -109,10 +136,10 @@ From the FW4.4 gate in [fw4-plan.md](../fw4-plan.md):
 | Loopback 60.000 Hz, three 3-minute runs | Done: mean 36.6–37.4 ms (≤ 37.5) |
 | 2 h soak at 60 Hz: no freeze, no restart | Done: 431 950 frames, 0 restarts |
 | MJPEG and 30 fps capture untouched | Done |
-| Loopback 59.94 Hz | **Open**: these runs ran at 60 Hz (note 2) |
-| 720p and 4K input | **Open**: no stamps read (note 2) |
+| Loopback 59.94 Hz | Done in the attended reruns: mean 36.6–37.1 ms |
+| 720p and 4K input | Done in the attended reruns: 720p untouched (stock), 4K held |
 | PS5, phone test, 1 h PS5 soak | **Open**: needs the owner |
 
 Slips: 1.0/min in exclusive mode and in the 2 h soak, which meets the ≤ 1/min FW4.3 gate. The 3-minute
-runs in a borderless window had 2.3–3.0/min. The PS5 test settles whether the card or the generator
-causes them.
+runs in a borderless window had 2.3–3.0/min. The PS5 test, with no PC generator at all, settles
+whether the card or the generator causes them.
