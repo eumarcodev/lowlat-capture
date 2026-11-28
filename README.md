@@ -6,8 +6,9 @@ Measure and reduce the delay of USB (UVC) HDMI capture cards on Windows, so a co
 on the PC monitor through the capture card. First target: MacroSilicon MS2131-class cards
 (`USB\VID_345F&PID_2131`, "USB3 Video") feeding OBS Studio, Veyra and PushFPS.
 
-> Status: the measurement tool (`lowlat-probe`) works; firmware research is in progress. Nothing
-> here replaces or modifies Windows drivers.
+> Status: the measurement tool (`lowlat-probe`) works. A modified firmware with a genlock cuts the
+> card's mean delay by 12 % and its stutters by 84 % on the reference card (see
+> [Firmware results](#firmware-results)). Nothing here replaces or modifies Windows drivers.
 
 > **⚠️ Warning: use at your own risk.** The firmware tools (`tools/fw-probe/`) read and can **write**
 > the card's memory. Misuse, a wrong image or an interrupted write can **brick the card for good**.
@@ -26,6 +27,42 @@ The link is only a reference: I sell nothing and have no relation with the selle
 and the same product can ship with another chip, so check yours: in Device Manager it should show
 as "USB3 Video" with ID `USB\VID_345F&PID_2131` (MacroSilicon MS2131). Despite the "4K" in the
 listing, it captures at most 1080p60 (it accepts a 4K input and scales it down).
+
+## Firmware results
+
+The card's USB output clock is not locked to the HDMI input, so the phase between them drifts and
+adds 0–16.7 ms plus small stutters ("slips"). Our modified firmware adds a **genlock**: a routine in
+the card's 8051 main loop that measures that phase and nudges the output line length (htotal) to
+hold it at a fixed point. Since FW4.4 it turns itself on at power-up.
+
+Loopback on the reference card (MF YUY2 1080p60, 60 Hz source, display → app):
+
+| Firmware | What changed | Mean (ms) | p95 (ms) | Slips/min | Mean vs previous | Mean vs stock | p95 vs stock | Slips vs stock |
+|---|---|---|---|---|---|---|---|---|
+| Stock (`Apr 09 2025`) | — | 41.60 | 49.34 | 6.3 | — | — | — | — |
+| FW4.1 | Timestamp only | 39.63 | 48.85 | 6.3 | −4.7 % | −4.7 % | −1.0 % | 0 % |
+| FW4.1b | Routine added, not hooked | 41.45 | 49.25 | 9.0 | +4.6 % | −0.4 % | −0.2 % | +43 % |
+| FW4.2 | Routine hooked, genlock off | 42.25 | 48.66 | 1.3 | +1.9 % | +1.6 % | −1.4 % | −79 % |
+| FW4.3 | Genlock on over HID (volatile), tuned | 35.98 | 37.67 | 0 | **−14.8 %** | −13.5 % | −23.7 % | −100 % |
+| **FW4.4** | **Genlock on by default, 2 h soak** | **36.45** | **40.90** | **1.0** | +1.3 % | **−12.4 %** | **−17.1 %** | **−84 %** |
+
+- **FW4.1 to FW4.2 behave like stock.** The genlock is off in all of them. The differences between
+  them, slips included, are the free-running phase landing in different places on each run, not an
+  effect of the firmware.
+- **The gain comes from the genlock (FW4.3).** It is about 5 ms less on the mean, the worst frames
+  are much closer to the mean, and the stutters are almost gone.
+- **FW4.4 (the final result so far) keeps that gain without the PC doing anything.** Over a 2-hour
+  soak (431,950 frames), every 10-minute mean stayed between 35.95 and 36.99 ms, with no card restart.
+  The flash read back byte-identical.
+- FW4.1 to FW4.3 are single 3-minute runs; FW4.4 is a 2 h run. FW4.3 and stock ran in exclusive
+  fullscreen, while most FW4.4 runs ran in a borderless window, which may explain part of its higher
+  p95. A 3-minute FW4.4 run in exclusive fullscreen gave 36.56 / 39.88 ms / 1.0 slips per minute.
+- **Not tested yet:** a 59.94 Hz source (the PS5), 720p and 4K input. HDMI → photons with FW4.4 has
+  not been measured yet (stock: ~62 ms with PushFPS).
+
+Details: [FW4.3](docs/evidence/fw4-3-genlock-tuning-2026-11-28.md),
+[FW4.4](docs/evidence/fw4-4-genlock-on-2026-11-28.md), plan and gates in
+[docs/fw4-plan.md](docs/fw4-plan.md). The firmware tools carry the warning at the top of this page.
 
 ## What is in the repository
 
@@ -104,9 +141,9 @@ The binary is `build/release/src/probe/lowlat-probe.exe`.
 
 ## Roadmap
 
-Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md). In short: finish the firmware genlock on the
-reference card (FW4.1 written and verified), then test a fast readout and a single buffer, aiming at
-20–35 ms HDMI → photons. More cards from different sellers, an SPI programmer and an end-user app come
+Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md). In short: finish the FW4.4 tests on the reference
+card (59.94 Hz and the PS5), then test a fast readout and a single buffer, aiming at 20–35 ms
+HDMI → photons. More cards from different sellers, an SPI programmer and an end-user app come
 only if the project gets traction and the result on the current card is satisfying in daily use.
 
 ## Contributing
