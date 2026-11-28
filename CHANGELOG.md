@@ -27,6 +27,8 @@ versions: [SemVer](https://semver.org/).
   slips/min, with 0 restarts (stock: −49 % on the mean). The superseded FW4.5 and FW4.5b builds
   toggled the single buffer on the hardware. `genlock_ctl.py` shows the single-buffer state and
   gains `sbmode 0|1`.
+- Phone test with FW4.5c: HDMI in → photons with PushFPS is 46 ms (median, p5 35, p95 57) against
+  62 ms with stock.
 
 ### Fixed
 

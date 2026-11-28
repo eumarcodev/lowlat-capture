@@ -46,8 +46,9 @@ Na placa de referência (MS2131, firmware `Apr 09 2025`):
   dois existe um buffer duplo. A fase entre eles deriva o tempo todo, o que soma de 0 a 16,7 ms
   (média de ~8 ms) e causa pequenas travadas.
 - Com o PushFPS, o total da entrada HDMI até a luz na tela fica em ~62 ms.
-- Com o nosso firmware modificado (FW4.4, genlock), a média cai para **36,45 ms (−12,4 %)** e as
-  travadas caem 84 %. Veja [Firmware modificado: resultados](#firmware-modificado-resultados).
+- Com o nosso firmware modificado (FW4.5c: genlock e buffer único), a média da placa cai para
+  **21,08 ms (−49 %)** e as travadas caem 87 %. Da HDMI até a luz na tela, com o PushFPS, o total
+  cai de 62 para **46 ms**. Veja [Firmware modificado: resultados](#firmware-modificado-resultados).
 - Uma fonte em **60,000 Hz** trava menos que uma em 59,94 Hz (2,7 contra 5,7–14,7 travadas por
   minuto), com o mesmo atraso médio. Veja [docs/tuning.md](docs/tuning.md).
 
@@ -77,7 +78,7 @@ quadro real, que a 30 fps demora o dobro. Somando tudo, da HDMI até a luz na te
 
 | Configuração | Total |
 |---|---|
-| 1080p60, sem geração de quadros | **62 ms** (medido) |
+| 1080p60, sem geração de quadros | **62 ms** (medido; **46 ms** com o FW4.5c) |
 | 1080p60 + geração 2x (60 → 120) | 72 ms (medido) |
 | 1080p30 + geração 2x (30 → 60) | **~100 ms** (estimado) |
 
@@ -132,8 +133,11 @@ Loopback na placa de referência (MF YUY2 1080p60, fonte de 60 Hz, da tela até 
   quadros antigos (o buffer único liga antes de a fase chegar ao alvo). Uma fonte que não esteja a
   60 nem a 59,94 Hz (por exemplo consoles retrô a ~59,7 Hz) deixa o buffer único ligado com a fase
   girando, o que pode rasgar a imagem; `genlock_ctl.py sbmode 0` desliga o buffer único (volátil).
-- **Ainda não testado:** um console de verdade (PS5) e o total da HDMI até a luz na tela com o
-  FW4.5c (fábrica: ~62 ms com o PushFPS).
+- **Da HDMI até a luz na tela (teste com celular, PushFPS):** **46 ms** com o FW4.5c, contra 62 ms
+  com o firmware de fábrica (−16 ms, −26 %). A parte da placa agora é ~21 ms; os ~25 ms restantes
+  são o PushFPS, a composição do Windows e a espera pela atualização do monitor
+  ([evidência](docs/evidence/phone-test-fw45c-2026-11-28.md)).
+- **Ainda não testado:** um console de verdade (PS5).
 
 Detalhes: [FW4.3](docs/evidence/fw4-3-genlock-tuning-2026-11-28.md),
 [FW4.4](docs/evidence/fw4-4-genlock-on-2026-11-28.md), plano e regras de cada etapa em
@@ -177,8 +181,9 @@ vídeo na entrada HDMI da placa de captura e rodar `lowlat-probe run --output 1`
 
 O roadmap completo está em [docs/ROADMAP.md](docs/ROADMAP.md). Em resumo:
 
-- **Agora:** testar o FW4.5c com um console de verdade (o PS5) e medir da HDMI até a luz na
-  tela, com a meta de 20–35 ms.
+- **Agora:** testar o FW4.5c com um console de verdade (o PS5). Da HDMI até a luz na tela já são
+  46 ms com o FW4.5c; para chegar a 20–35 ms, o trabalho agora é do lado do PC (aplicativo,
+  composição do Windows e atualização do monitor).
 - **Depois, só se o projeto tiver adesão** da comunidade **e** o resultado na placa atual for bom no
   uso do dia a dia: comprar placas de vendedores diferentes (Mercado Livre, Shopee, AliExpress) e um
   gravador SPI para testar mais chips e firmwares, e fazer um aplicativo simples para quem não tem
