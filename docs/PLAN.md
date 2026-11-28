@@ -190,6 +190,31 @@ Each phase ends in a release on `main` (gitflow, section 7) and has a gate.
 | **F5 Advanced** | Slice (partial-frame) presentation in our viewer; upstream PR to PushFPS for YUY2/NV12 frame input; audio path (UAC1) with lip-sync offset | Measured gain or dropped |
 | **F6 1.0** | Installer/zip, signed binaries if a free OSS signing service accepts the project (SignPath Foundation), docs, tested-card list | `v1.0.0` |
 
+### Optional phase FW: card firmware research
+
+Added 2026-11-27 at the owner's request, after F2 showed that the card itself sets the 33–49 ms.
+Runs only after the phone test, and can stop at any step.
+
+Why: the MS2131's 8051 firmware does not process video, it configures a fixed-function pipeline.
+The only gain firmware could give is an input-locked output mode, if the silicon has one (no public
+datasheet says so). That would remove the 0–16.7 ms phase spread (~8 ms on average) and the
+stutters. If no such mode exists, the gain is zero.
+
+Prior work: [BertoldVdb/ms-tools](https://github.com/BertoldVdb/ms-tools) (reads and writes the MS2130
+flash over the vendor HID interface; the MS2130 runs its whole firmware from external flash) and
+[sandbox-pokhara/ms21xx-firmware-research](https://github.com/sandbox-pokhara/ms21xx-firmware-research)
+(firmware format, HID read/flash tool). Compatibility with PID 2131 is not confirmed.
+
+| Step | Content | Rule |
+|---|---|---|
+| FW1 Read-only | Confirm the tools talk to the 2131 over HID (MI_04); back up the flash | No writes of any kind |
+| FW2 Analysis | Disassemble the 8051 firmware; this is where `rea` is useful (firmware targets). Find the registers for output timing and frame buffering | Read-only |
+| FW3 Volatile experiments | Change those registers in RAM only (lost on replug); measure each change with `lowlat-probe run` | Owner approves the list of registers first |
+| FW4 Flash | Only if FW3 found a real gain: write a patched firmware, keeping the backup | Explicit owner approval; risk of bricking the card |
+
+Go/no-go: stop after FW2 if no plausible timing control is found, and after FW3 if no change beats
+the run-to-run noise (~2.6 ms in mean).
+
 Scope note: the card exposes the same UVC interface as many MS2130/MS2131 sticks, so the tools
 should work for other cheap UVC cards; a "report your card" issue template collects
 `uvcdump` output from users.
