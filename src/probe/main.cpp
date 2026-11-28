@@ -1,0 +1,344 @@
+// lowlat-probe: measure capture-card latency with a loopback through the card.
+#include "capture.h"
+#include "clock.h"
+#include "generator.h"
+#include "report.h"
+
+#include <windows.h>
+#include <objbase.h>
+
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <mutex>
+#include <string>
+#include <vector>
+
+using namespace lowlat;
+
+namespace {
+
+constexpr char kVersion[] = "0.2.0-dev";
+
+void usage()
+{
+    std::printf(
+        "lowlat-probe %s - capture latency measurement\n\n"
+        "  lowlat-probe list\n"
+        "      Display outputs (index for --output) and capture devices with their formats.\n\n"
+        "  lowlat-probe run --output N [options]\n"
+        "      Loopback test: draws numbered frames on display output N, which must be cabled to the\n"
+        "      capture card's HDMI input, captures them and reports display -> app latency.\n\n"
+        "  lowlat-probe capture [options]\n"
+        "      Capture only (any source, e.g. the PS5): frame rate, frame intervals, driver -> app delay.\n\n"
+        "  lowlat-probe gen --output N [--seconds S]\n"
+        "      Generator only (does not open the card): numbered frames and a ms clock on output N,\n"
+        "      so another app can show the card during the phone test. Esc closes it.\n\n"
+        "  lowlat-probe counter [--output N] [--seconds S]\n"
+        "      Millisecond counter in the top-left quarter of a display, for the phone (slow-motion)\n"
+        "      test. Esc closes it.\n\n"
+        "Options:\n"
+        "  --device TEXT       capture device name contains TEXT     (default \"USB3 Video\")\n"
+        "  --backend mf|dshow  Media Foundation or DirectShow         (default mf)\n"
+        "  --format F          yuy2 | mjpeg | nv12                    (default yuy2)\n"
+        "  --size WxH          capture size                           (default 1920x1080)\n"
+        "  --fps N             capture frame rate                     (default 60)\n"
+        "  --gen-size WxH      generator mode on the output           (default 1920x1080)\n"
+        "  --gen-hz N          generator refresh rate                 (default 60)\n"
+        "  --windowed          borderless window instead of exclusive fullscreen\n"
+        "  --force             allow exclusive fullscreen on the primary display\n"
+        "  --seconds S         measured duration                      (default 30)\n"
+        "  --warmup S          seconds discarded at the start         (default 2)\n"
+        "  --label TEXT        added to the result file names\n"
+        "  --out DIR           result folder                          (default results)\n",
+        kVersion);
+}
+
+struct Args {
+    std::string command;
+    int output = -1;
+    CaptureOptions cap;
+    std::string backend = "mf";
+    int genW = 1920, genH = 1080, genHz = 60;
+    bool windowed = false;
+    bool force = false;
+    double seconds = 30;
+    double warmup = 2;
+    std::string label;
+    std::string out = "results";
+};
+
+std::wstring widen(const std::string& s)
+{
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), nullptr, 0);
+    std::wstring w(size_t(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), w.data(), n);
+    return w;
+}
+
+bool parseSize(const std::string& s, int& w, int& h) { return std::sscanf(s.c_str(), "%dx%d", &w, &h) == 2 && w > 0 && h > 0; }
+
+bool parseArgs(int argc, char** argv, Args& a)
+{
+    if (argc < 2) return false;
+    a.command = argv[1];
+    for (int i = 2; i < argc; ++i) {
+        const std::string k = argv[i];
+        auto next = [&]() -> std::string {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "error: %s needs a value\n", k.c_str());
+                std::exit(2);
+            }
+            return argv[++i];
+        };
+        if (k == "--output") a.output = std::stoi(next());
+        else if (k == "--device") a.cap.device = widen(next());
+        else if (k == "--backend") a.backend = next();
+        else if (k == "--format") a.cap.format = next();
+        else if (k == "--size") {
+            if (!parseSize(next(), a.cap.width, a.cap.height)) return false;
+        } else if (k == "--fps") a.cap.fps = std::stoi(next());
+        else if (k == "--gen-size") {
+            if (!parseSize(next(), a.genW, a.genH)) return false;
+        } else if (k == "--gen-hz") a.genHz = std::stoi(next());
+        else if (k == "--windowed") a.windowed = true;
+        else if (k == "--force") a.force = true;
+        else if (k == "--seconds") a.seconds = std::stod(next());
+        else if (k == "--warmup") a.warmup = std::stod(next());
+        else if (k == "--label") a.label = next();
+        else if (k == "--out") a.out = next();
+        else if (k == "-h" || k == "--help") return false;
+        else {
+            std::fprintf(stderr, "error: unknown option %s\n", k.c_str());
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string regString(HKEY root, const wchar_t* path, const wchar_t* name)
+{
+    wchar_t buf[256];
+    DWORD size = sizeof(buf);
+    if (RegGetValueW(root, path, name, RRF_RT_REG_SZ, nullptr, buf, &size) == ERROR_SUCCESS) return narrowUtf8(buf);
+    return {};
+}
+
+std::string osBuild()
+{
+    const wchar_t* path = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+    std::string build = regString(HKEY_LOCAL_MACHINE, path, L"CurrentBuild");
+    DWORD ubr = 0, size = sizeof(ubr);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, path, L"UBR", RRF_RT_REG_DWORD, nullptr, &ubr, &size) == ERROR_SUCCESS) {
+        build += "." + std::to_string(ubr);
+    }
+    return build.empty() ? "unknown" : build;
+}
+
+std::string frameServerMode()
+{
+    DWORD v = 0, size = sizeof(v);
+    const LSTATUS s = RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows Media Foundation\\Platform",
+                                   L"EnableFrameServerMode", RRF_RT_REG_DWORD, nullptr, &v, &size);
+    if (s != ERROR_SUCCESS) return "default (not set)";
+    return std::to_string(v);
+}
+
+std::string localIsoTime()
+{
+    const std::time_t t = std::time(nullptr);
+    std::tm tm{};
+    localtime_s(&tm, &t);
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S", &tm);
+    return buf;
+}
+
+std::unique_ptr<CaptureBackend> makeBackend(const std::string& name)
+{
+    if (name == "mf") return makeMediaFoundationBackend();
+    if (name == "dshow") return makeDirectShowBackend();
+    return nullptr;
+}
+
+int cmdList()
+{
+    std::printf("Display outputs:\n");
+    for (const auto& o : enumerateOutputs()) {
+        const bool primary = o.desktop.left == 0 && o.desktop.top == 0;
+        std::printf("  [%d] %s  %dx%d@%d  at (%ld,%ld)%s  - %s\n", o.index, narrowUtf8(o.device).c_str(), o.currentWidth,
+                    o.currentHeight, o.currentHz, o.desktop.left, o.desktop.top, primary ? "  PRIMARY" : "",
+                    narrowUtf8(o.adapter).c_str());
+    }
+    std::printf("\nCapture devices (Media Foundation):\n");
+    listCaptureDevices();
+    std::printf("\nWindows %s, frame server mode: %s\n", osBuild().c_str(), frameServerMode().c_str());
+    return 0;
+}
+
+bool isPrimary(int index)
+{
+    for (const auto& o : enumerateOutputs()) {
+        if (o.index == index) return o.desktop.left == 0 && o.desktop.top == 0;
+    }
+    return false;
+}
+
+void waitSeconds(double seconds, const Generator* gen)
+{
+    const int64_t end = nowHns() + int64_t(seconds * 1e7);
+    while (nowHns() < end) {
+        if (gen && gen->quitRequested()) break;
+        Sleep(50);
+    }
+}
+
+int cmdRun(const Args& a, bool withGenerator)
+{
+    if (withGenerator && a.output < 0) {
+        std::fprintf(stderr, "error: run needs --output N (see `lowlat-probe list`)\n");
+        return 2;
+    }
+    if (withGenerator && !a.windowed && !a.force && isPrimary(a.output)) {
+        std::fprintf(stderr,
+                     "error: output %d is the primary display; exclusive fullscreen would switch its mode. Use the "
+                     "output cabled to the capture card, or add --windowed / --force.\n",
+                     a.output);
+        return 2;
+    }
+    auto backend = makeBackend(a.backend);
+    if (!backend) {
+        std::fprintf(stderr, "error: unknown backend %s\n", a.backend.c_str());
+        return 2;
+    }
+
+    std::mutex m;
+    std::vector<CapturedFrame> frames;
+    frames.reserve(size_t((a.seconds + a.warmup + 5) * a.cap.fps * 1.2));
+
+    Generator gen;
+    RunMeta meta;
+    meta.kind = withGenerator ? "run" : "capture";
+    meta.label = a.label.empty() ? a.backend + "-" + a.cap.format : a.label;
+    meta.osBuild = osBuild();
+    meta.frameServer = frameServerMode();
+    meta.startedAt = localIsoTime();
+    meta.seconds = a.seconds;
+    meta.warmupSeconds = a.warmup;
+
+    if (withGenerator) {
+        GenOptions g;
+        g.output = a.output;
+        g.width = a.genW;
+        g.height = a.genH;
+        g.refreshHz = a.genHz;
+        g.exclusive = !a.windowed;
+        std::string err;
+        if (!gen.start(g, err)) {
+            std::fprintf(stderr, "error: generator: %s\n", err.c_str());
+            return 1;
+        }
+        std::printf("generator: %s\n", gen.modeText().c_str());
+        Sleep(500);  // let the card lock onto the new signal
+    }
+
+    CaptureOptions co = a.cap;
+    co.decodeStamps = withGenerator;
+    std::string err;
+    const bool ok = backend->start(
+        co,
+        [&](const CapturedFrame& f) {
+            std::lock_guard lock(m);
+            frames.push_back(f);
+        },
+        err);
+    if (!ok) {
+        gen.stop();
+        std::fprintf(stderr, "error: capture: %s\n", err.c_str());
+        return 1;
+    }
+    std::printf("capture  : %s\n", backend->describe().c_str());
+    std::printf("measuring %.0f s (+%.0f s warm-up)...\n", a.seconds, a.warmup);
+
+    const int64_t warmupEnd = nowHns() + int64_t(a.warmup * 1e7);
+    waitSeconds(a.warmup + a.seconds, withGenerator ? &gen : nullptr);
+
+    backend->stop();
+    gen.stop();
+    meta.capture = backend->describe();
+
+    std::vector<CapturedFrame> copy;
+    {
+        std::lock_guard lock(m);
+        copy = frames;
+    }
+    if (withGenerator) {
+        meta.generator = gen.modeText();
+        meta.genMethod = gen.method();
+        return reportRun(meta, gen.records(), copy, warmupEnd, a.out);
+    }
+    return reportCaptureOnly(meta, copy, warmupEnd, a.out);
+}
+
+int cmdCounter(const Args& a, bool generatorOnly)
+{
+    GenOptions g;
+    g.output = a.output < 0 ? 0 : a.output;
+    if (generatorOnly) {
+        if (a.output < 0) {
+            std::fprintf(stderr, "error: gen needs --output N (see `lowlat-probe list`)\n");
+            return 2;
+        }
+        if (!a.windowed && !a.force && isPrimary(a.output)) {
+            std::fprintf(stderr, "error: output %d is the primary display; add --windowed or --force\n", a.output);
+            return 2;
+        }
+        g.width = a.genW;
+        g.height = a.genH;
+        g.refreshHz = a.genHz;
+        g.exclusive = !a.windowed;
+    } else {
+        g.exclusive = false;
+        g.stamps = false;
+        g.windowScale = 0.5;  // top-left quarter, leaves room for the app under test
+    }
+    Generator gen;
+    std::string err;
+    if (!gen.start(g, err)) {
+        std::fprintf(stderr, "error: %s\n", err.c_str());
+        return 1;
+    }
+    std::printf("%s on output %d (%s). Esc closes it.\n", generatorOnly ? "generator" : "counter", g.output,
+                gen.modeText().c_str());
+    waitSeconds(a.seconds > 0 ? a.seconds : 1e9, &gen);
+    gen.stop();
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    SetConsoleOutputCP(CP_UTF8);
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    Args a;
+    if (!parseArgs(argc, argv, a)) {
+        usage();
+        return 2;
+    }
+    int rc = 2;
+    if (a.command == "list") rc = cmdList();
+    else if (a.command == "run") rc = cmdRun(a, true);
+    else if (a.command == "capture") rc = cmdRun(a, false);
+    else if (a.command == "counter" || a.command == "gen") {
+        if (a.seconds == 30) a.seconds = 0;  // default: until Esc
+        rc = cmdCounter(a, a.command == "gen");
+    } else usage();
+
+    CoUninitialize();
+    return rc;
+}
