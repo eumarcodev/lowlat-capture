@@ -57,6 +57,50 @@ void layout(uint32_t value, int width, int height,
 void layoutDigits(uint64_t value, int digits, int left, int top, int digitWidth,
                   std::vector<Rect>& lit);
 
+// Where the generator draws its 7-digit millisecond clock in a picture of this size.
+struct DigitsBox {
+    int left, top, digitWidth;
+};
+inline DigitsBox clockBox(int width, int height)
+{
+    const int dw = width / 16;
+    return {(width - 9 * dw) / 2, int(height * 0.30), dw};
+}
+constexpr int kClockDigits = 7;
+
+// Reads digits drawn by layoutDigits (light on dark) by sampling the middle of every
+// segment. Returns nothing if any digit is not a clean seven-segment pattern.
+template <typename LumaFn>
+std::optional<uint64_t> readDigits(const LumaFn& luma, int digits, int left, int top, int digitWidth)
+{
+    static constexpr uint8_t kSegments[10] = {
+        0b1111110, 0b0110000, 0b1101101, 0b1111001, 0b0110011,
+        0b1011011, 0b1011111, 0b1110000, 0b1111111, 0b1111011,
+    };
+    const int w = digitWidth;
+    const int h = digitWidth * 2;
+    const int t = (digitWidth / 6) > 1 ? digitWidth / 6 : 1;
+    const int gap = digitWidth / 3;
+    uint64_t value = 0;
+    for (int d = 0; d < digits; ++d) {
+        const int x = left + d * (w + gap);
+        const int y = top;
+        // Segment centres in a b c d e f g order.
+        const int cx[7] = {x + w / 2, x + w - t / 2 - 1, x + w - t / 2 - 1, x + w / 2, x + t / 2, x + t / 2, x + w / 2};
+        const int cy[7] = {y + t / 2, y + h / 4, y + 3 * h / 4, y + h - t / 2 - 1, y + 3 * h / 4, y + h / 4, y + h / 2};
+        // The two holes inside the digit are never lit: a bright area is not a digit.
+        if (luma(x + w / 2, y + h / 4) >= 128 || luma(x + w / 2, y + 3 * h / 4) >= 128) return std::nullopt;
+        uint8_t bits = 0;
+        for (int s = 0; s < 7; ++s) bits = uint8_t((bits << 1) | (luma(cx[s], cy[s]) >= 128 ? 1 : 0));
+        int digit = -1;
+        for (int k = 0; k < 10; ++k)
+            if (kSegments[k] == bits) digit = k;
+        if (digit < 0) return std::nullopt;
+        value = value * 10 + uint64_t(digit);
+    }
+    return value;
+}
+
 // Reads one band. `luma(x, y)` returns the 0..255 luma at a pixel. Returns the
 // value only if the reference blocks have enough contrast and the CRC matches.
 template <typename LumaFn>

@@ -276,31 +276,49 @@ private:
             UINT64 dev = 0;
             if (SUCCEEDED(sample->GetUINT64(kDeviceReferenceSystemTime, &dev))) f.deviceHns = int64_t(dev);
 
-            if (options_.decodeStamps) {
-                ComPtr<IMFMediaBuffer> buffer;
-                if (SUCCEEDED(sample->GetBufferByIndex(0, &buffer))) {
-                    ComPtr<IMF2DBuffer> buffer2d;
-                    BYTE* p = nullptr;
-                    LONG pitch = 0;
-                    if (SUCCEEDED(buffer.As(&buffer2d)) && SUCCEEDED(buffer2d->Lock2D(&p, &pitch))) {
-                        const LumaView view{p, int(pitch), options_.width, options_.height, layout_};
-                        decodeStamps(view, f);
-                        if (!f.top && f.bottom && !snapshotDone_ && !options_.snapshotPath.empty()) {
-                            snapshotDone_ = writePgm(view, options_.snapshotPath);
-                        }
-                        buffer2d->Unlock2D();
-                    } else {
-                        DWORD maxLen = 0, len = 0;
-                        if (SUCCEEDED(buffer->Lock(&p, &maxLen, &len))) {
-                            const int pitchBytes = defaultStride_;
-                            const uint8_t* origin = pitchBytes < 0 ? p + int64_t(-pitchBytes) * (options_.height - 1) : p;
-                            decodeStamps({origin, pitchBytes, options_.width, options_.height, layout_}, f);
-                            buffer->Unlock();
-                        }
+            if (!options_.decodeStamps && !options_.deliverPixels) {
+                sink_(f);
+                continue;
+            }
+            ComPtr<IMFMediaBuffer> buffer;
+            if (FAILED(sample->GetBufferByIndex(0, &buffer))) {
+                sink_(f);
+                continue;
+            }
+            // With deliverPixels the sink runs while the buffer is locked, so it can read the
+            // pixels in place without an extra copy.
+            auto handle = [&](const LumaView& view) {
+                if (options_.decodeStamps) {
+                    decodeStamps(view, f);
+                    if (!f.top && f.bottom && !snapshotDone_ && !options_.snapshotPath.empty()) {
+                        snapshotDone_ = writePgm(view, options_.snapshotPath);
                     }
                 }
+                if (options_.deliverPixels) {
+                    f.pixels = view.data;
+                    f.pitch = view.pitch;
+                    f.width = view.width;
+                    f.height = view.height;
+                    f.layout = int(view.layout);
+                    sink_(f);
+                }
+            };
+            ComPtr<IMF2DBuffer> buffer2d;
+            BYTE* p = nullptr;
+            LONG pitch = 0;
+            if (SUCCEEDED(buffer.As(&buffer2d)) && SUCCEEDED(buffer2d->Lock2D(&p, &pitch))) {
+                handle({p, int(pitch), options_.width, options_.height, layout_});
+                buffer2d->Unlock2D();
+            } else {
+                DWORD maxLen = 0, len = 0;
+                if (SUCCEEDED(buffer->Lock(&p, &maxLen, &len))) {
+                    const int pitchBytes = defaultStride_;
+                    const uint8_t* origin = pitchBytes < 0 ? p + int64_t(-pitchBytes) * (options_.height - 1) : p;
+                    handle({origin, pitchBytes, options_.width, options_.height, layout_});
+                    buffer->Unlock();
+                }
             }
-            sink_(f);
+            if (!options_.deliverPixels) sink_(f);
         }
         CoUninitialize();
     }
