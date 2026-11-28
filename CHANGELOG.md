@@ -5,6 +5,18 @@ versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `tools/fw-probe/flash_write.py`: a write cut off mid-page left the firmware's page-write byte
+  counter shifted (the setup report does not clear it), so every later write, the restore
+  included, programmed shifted pages. The writer now realigns the counter on the erased flash
+  before each attempt.
+
+### Changed
+
+- `flash_write.py` writes the header page last and programs the `3C C3` signature only after a full
+  read-back of everything else, so an interrupted write leaves no valid signature.
+
 ## [0.4.0] - 2026-11-27
 
 ### Added

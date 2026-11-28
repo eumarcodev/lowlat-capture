@@ -265,10 +265,16 @@ No "open any .bin and flash it" button. Experts keep the Python tools for that.
   of the worker puts the app in the "card not verified" state: keep retrying, then restore, and keep
   the red screen up. (This is the gap the latest review found in `flash_write.py`; the app's writer
   must not repeat it.)
-- Suggested change for the writer (owner/FW session to decide, not done here): **write page 0 (the
-  header with the `3C C3` signature) last**. An interrupted write then leaves a flash without a
-  valid signature instead of a valid header over a partial body. Whether the mask ROM then comes up
-  as `534D:2130` is not tested.
+- **Done in `flash_write.py`:** the header page goes last, and the `3C C3` signature is programmed
+  only after a full read-back of everything else (page 0 is written twice, signature bytes left
+  `FF` the first time). An interrupted write then leaves a flash without a valid signature instead
+  of a valid header over a partial body. Whether the mask ROM then comes up as `534D:2130` is not
+  tested. Not covered: power loss during the chip erase itself.
+- **Also in `flash_write.py`, and the app's writer must do the same:** the firmware's `F8` byte
+  counter (XDATA `0x0000/0x0001`) is not cleared by the setup report, only by a completed page
+  program (`0x8F62`, clear at `0x9006`). A write cut off mid-page shifts every later page, including
+  the restore. The writer realigns it on the erased flash before each attempt (zero reports into the
+  spare last page until it is programmed, then erase again).
 
 ### 5.4 What happens if the user unplugs mid-write
 
