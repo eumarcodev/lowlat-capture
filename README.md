@@ -9,7 +9,10 @@ on the PC monitor through the capture card. First target: MacroSilicon MS2131-cl
 > Status: the measurement tool (`lowlat-probe`) works. A modified firmware (FW4.5c: genlock plus a
 > single buffer) cuts the card's mean delay by 49 % (41.6 → 21.1 ms) and its stutters by 87 % on the
 > reference card. HDMI in → photons with PushFPS drops from 62 to 46 ms (see
-> [Firmware results](#firmware-results)). Nothing here replaces or modifies Windows drivers.
+> [Firmware results](#firmware-results)). Our own viewer (`lowlat-view`) brings the PC side down
+> from ~25 to ~3 ms: ~24 ms self-measured from the source to the screen, still to be confirmed
+> with the phone ([evidence](docs/evidence/viewer-2026-11-28.md)). Nothing here replaces or
+> modifies Windows drivers.
 
 > **⚠️ Warning: use at your own risk.** The firmware tools (`tools/fw-probe/`) read and can **write**
 > the card's memory. Misuse, a wrong image or an interrupted write can **brick the card for good**.
@@ -92,7 +95,8 @@ Details: [FW4.3](docs/evidence/fw4-3-genlock-tuning-2026-11-28.md),
 | [`docs/tuning.md`](docs/tuning.md) | Which settings matter, with measured effects |
 | [`docs/evidence/`](docs/evidence/) | What was observed on the reference PC |
 | [`tools/usb-probe/`](tools/usb-probe/) | Dump a card's USB/UVC descriptors (read-only, no driver changes) |
-| [`src/probe/`](src/probe/) | `lowlat-probe`: frame-stamp generator + capture analyser |
+| [`src/probe/`](src/probe/) | `lowlat-probe`: frame-stamp generator + capture analyser; the capture backends (`lowlat_capture`) |
+| [`src/viewer/`](src/viewer/) | `lowlat-view`: low-latency viewer (flip model, tearing, present on arrival) that measures itself |
 
 ## 60 Hz vs 59.94 Hz, and why it matters for capture
 
@@ -155,13 +159,18 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-The binary is `build/release/src/probe/lowlat-probe.exe`.
+The binaries are `build/release/src/probe/lowlat-probe.exe` and
+`build/release/src/viewer/lowlat-view.exe`.
+
+To play through the card with the least delay: `lowlat-view` (full screen on the main monitor, Esc
+closes it; `lowlat-view --help` lists the options).
 
 ## Roadmap
 
 Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md). In short: test FW4.5c with a real console (the PS5).
-HDMI → photons is 46 ms with FW4.5c; getting to 20–35 ms now needs work on the PC side (app,
-composition, refresh). More cards from different sellers, an SPI programmer and an end-user app come
+HDMI → photons is 46 ms with FW4.5c and PushFPS. With our own viewer it is ~24 ms self-measured,
+to be confirmed with the phone. After that comes the same work in a PushFPS fork, with a pull
+request upstream. More cards from different sellers, an SPI programmer and an end-user app come
 only if the project gets traction and the result on the current card is satisfying in daily use.
 
 ## Contributing
@@ -192,6 +201,60 @@ Tools used in the analysis:
 - Python 3 stdlib + `ctypes` with the Windows HID API ([`tools/fw-probe/`](tools/fw-probe/)).
 - [Claude Code](https://claude.com/claude-code), the AI agent that ran the research, analysis and
   documentation with the author.
+
+## How this project is run: engineering principles and AI
+
+AI writes much of the code and analysis in this project, but nothing here is improvised. The
+problem, the goals, the architecture, the acceptance criteria and the quality rules are mine, and
+the AI works inside them. Each rule below can be checked in the repository itself:
+
+1. **Measure before claiming.** A gain counts only with a real measurement: before and after, on
+   the same PC, port and settings, with medians and percentiles (never a single number) and without
+   the warm-up. When there is no measurable gain, it is reported as such.
+   [CONTRIBUTING](CONTRIBUTING.md) requires `lowlat-probe` results before and after, and the raw
+   logs are in [`docs/evidence/`](docs/evidence/), failed attempts included (FW4.5 and FW4.5b).
+2. **More than one instrument for the same number.** The loopback measures the card. A 240 fps
+   phone video measures the light leaving the screen. `lowlat-view` measures itself, and PresentMon
+   confirms the presentation mode. A new instrument counts only after it has been checked against
+   the physical reference.
+3. **Gates before any irreversible step.** Before a flash write, in this order:
+   - a backup checked by SHA-256;
+   - a volatile experiment on the hardware (the single buffer was proven in RAM before FW4.5c);
+   - tests in an 8051 simulator;
+   - an independent review by another model, which gets only the code and not the conclusions of
+     whoever wrote it;
+   - and last, my approval of each write.
+4. **Done only with evidence.** Nothing is called finished while something is pending. What was not
+   verified is said in so many words (for example, "to be confirmed with the phone").
+5. **Generic, not built for my bench.** Runtime decisions come from what the system reports
+   (tearing support, display output, refresh rate), not from values fixed to my machine. The
+   reference card is a measuring instrument. What was tested only on it is written as such,
+   starting with the warning at the top of this README.
+6. **Architecture with separate responsibilities and a set budget.**
+   - The measurement tools only read and never change the card.
+   - Capture is one library shared by `lowlat-probe` and `lowlat-view`.
+   - Each output has a delay budget, and [PLAN](docs/PLAN.md) holds the go/no-go rules of every
+     phase. An output may not add more than 1 ms (p50) over the raw capture; the viewer adds
+     0.37 ms.
+7. **Team process, even on a personal project.**
+   - Git Flow (`develop` and `main`, one branch per topic, small pull requests) and Conventional
+     Commits with DCO.
+   - Green CI, C++20 with `/W4 /permissive-` and no warnings.
+   - Unit tests for the logic that decides results (stamp and clock decoding, the flash writer, the
+     firmware patches).
+   - Code and commits in English; documentation in Portuguese and English.
+8. **Mistakes in the open.** The AI's mistakes and how they were caught are listed in the next
+   section, not erased from the history.
+9. **Cost and continuity.** Every step is checked before waiting on it, because a test that never
+   started must not burn hours of agent time. What each step taught (numbers, pitfalls, procedures)
+   goes into a project memory, so any session can continue without losing context.
+
+**Who does what.**
+
+| Who | What |
+|---|---|
+| Me | The problem and the goal (20–35 ms from HDMI to the screen), the architecture and scope decisions, the acceptance criteria, the process rules, the approval of every irreversible step, the hardware and the physical tests |
+| The AI | The research, the firmware analysis, the implementation, the tests, running the measurements and drafting the documentation, always inside these rules and with the result reviewed before it goes into the project |
 
 ## AI models used, and the mistakes they made
 

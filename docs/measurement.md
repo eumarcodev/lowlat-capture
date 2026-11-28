@@ -78,6 +78,22 @@ add before the picture is on screen:
 Both clocks are on the same monitor, so the monitor's own delay cancels out. The result is capture
 + app + composition, which the loopback `run` numbers cannot see.
 
+### 4b. Own viewer, self-measured (no phone)
+
+`lowlat-view` reads the generator's clock from every captured frame and draws its own clock (the
+predicted scan-out time of those rows) next to it, so it reports the same quantity as the phone
+test for every frame:
+
+1. `lowlat-probe gen --output 1 --windowed`
+2. `lowlat-view --seconds 30 --csv view.csv` (main monitor, full screen; Esc closes it)
+3. Read the `source display -> screen row` line. Leave out the first ~10 s: the first 4–5 s after
+   the card is opened read about one frame higher.
+
+The own clock is a model (raster position + present mode). Check it once with a phone video of the
+viewer (`read_clocks.py` reads the own clock as the native one), and with PresentMon
+(`--process_name lowlat-view.exe`), which should show `Hardware: Independent Flip`. It is not valid
+for a window that does not cover the output (`--window-scale`), which DWM composes.
+
 ## 5. Recording what was used
 
 Paste the JSON of each run in the issue or pull request. It contains the backend, format, generator
