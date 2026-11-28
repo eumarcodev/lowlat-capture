@@ -59,6 +59,10 @@ Loopback on the reference card (MF YUY2 1080p60, 60 Hz source, display → app):
   p95. A 3-minute FW4.4 run in exclusive fullscreen gave 36.56 / 39.88 ms / 1.0 slips per minute.
 - **Other inputs:** a 59.94 Hz source gives the same result (mean 36.6–37.1 ms). A 4K input is held
   too (36.85 ms). A 720p input is left as stock (the genlock only runs with a 1080p input).
+- **Next: single buffer.** Pointing both frame buffers at the same memory, with the genlock
+  keeping the reader just behind the writer, gave **20.84 ms mean (−50 % against stock)** in a
+  volatile 3-minute test, with a clean picture
+  ([evidence](docs/evidence/fr-sb-tests-2026-11-28.md)). It is not in a firmware image yet (FW4.5).
 - **Not tested yet:** a real console (PS5) and HDMI → photons with FW4.4 (stock: ~62 ms with
   PushFPS).
 
