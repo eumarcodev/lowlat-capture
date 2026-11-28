@@ -1,5 +1,7 @@
 # lowlat-capture
 
+*[Português (Brasil)](README.pt-BR.md)*
+
 Measure and reduce the delay of USB (UVC) HDMI capture cards on Windows, so a console can be played
 on the PC monitor through the capture card. First target: MacroSilicon MS2131-class cards
 (`USB\VID_345F&PID_2131`, "USB3 Video") feeding OBS Studio, Veyra and PushFPS.
