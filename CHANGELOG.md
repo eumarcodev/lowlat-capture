@@ -35,7 +35,12 @@ versions: [SemVer](https://semver.org/).
   from each captured frame and draws its own predicted scan-out clock next to it. With FW4.5c: 24.3
   ms from the source's display to the screen row (p50, p5 21.6, p95 26.9) and 0.37 ms from arrival
   to `Present`. PresentMon shows `Hardware: Independent Flip`
-  ([evidence](docs/evidence/viewer-2026-11-28.md)). Still to be confirmed with the phone.
+  ([evidence](docs/evidence/viewer-2026-11-28.md)).
+- Phone test of `lowlat-view` with FW4.5c: HDMI in → photons 25 ms (median, p5 21, p95 35, 14,775
+  frames), against 46 ms with PushFPS and 62 ms with stock. The self-measurement agrees with the
+  phone within 1 ms on 14,622 matched frames.
+- README (en, pt-BR): reference PC and USB port (CPU-attached xHCI, SuperSpeed); ai-memory credited;
+  the engineering principles section moved before the reference card.
 - `stamp::readDigits` and `stamp::clockBox`: read the generator's seven-segment clock back from a
   picture (unit tested).
 
@@ -52,6 +57,12 @@ versions: [SemVer](https://semver.org/).
 
 ### Changed
 
+- `tools/phone-reader/read_clocks.py`: the native clock is the panel left of the captured clock and
+  on its rows when there is one (the small `lowlat-view` clock, which blur and perspective squeeze
+  below the strict 10:3 test); otherwise the two largest 10:3 panels, as before. Rereading the
+  FW4.5c PushFPS video gives the same 46 ms median.
+- `lowlat-view`: the own clock panel is smaller and ends one digit width before the captured
+  clock's panel. Touching panels made one dark area that the phone reader could not split.
 - The capture backends are now the `lowlat_capture` library, shared by `lowlat-probe` and
   `lowlat-view`. With `CaptureOptions::deliverPixels`, the Media Foundation backend hands the
   locked frame buffer to the sink.
