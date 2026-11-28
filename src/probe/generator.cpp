@@ -50,6 +50,23 @@ void pumpMessages(std::atomic<bool>& quit)
     }
 }
 
+// Windows lets only the foreground thread hand the focus to another window. When the console that
+// started us is not in front (a run started by a script, or right after an earlier run), a plain
+// SetForegroundWindow fails, and SetFullscreenState then fails with DXGI_ERROR_NOT_CURRENTLY_AVAILABLE.
+// Attaching to the foreground thread's input queue for the call lifts that lock.
+void takeForeground(HWND hwnd)
+{
+    if (GetForegroundWindow() == hwnd) return;
+    const HWND fg = GetForegroundWindow();
+    const DWORD fgThread = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
+    const DWORD me = GetCurrentThreadId();
+    const bool attached = fgThread && fgThread != me && AttachThreadInput(me, fgThread, TRUE);
+    BringWindowToTop(hwnd);
+    SetForegroundWindow(hwnd);
+    SetFocus(hwnd);
+    if (attached) AttachThreadInput(me, fgThread, FALSE);
+}
+
 } // namespace
 
 std::vector<OutputInfo> enumerateOutputs()
@@ -231,7 +248,7 @@ void Generator::threadMain(GenOptions o)
     HWND hwnd = CreateWindowExW(exStyle, kWindowClass, L"lowlat-probe", WS_POPUP | WS_VISIBLE, r.left, r.top,
                                 r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     if (!hwnd) return fail("CreateWindowEx failed");
-    if (o.exclusive) SetForegroundWindow(hwnd);
+    if (o.exclusive) takeForeground(hwnd);
     pumpMessages(quit_);
 
     int bw = r.right - r.left;
@@ -273,7 +290,14 @@ void Generator::threadMain(GenOptions o)
         if (SUCCEEDED(hr)) {
             swap->ResizeTarget(&got);
             pumpMessages(quit_);
-            hr = swap->SetFullscreenState(TRUE, output.Get());
+            // The focus can take a moment to arrive; retry only the "not available" case.
+            for (int attempt = 0; attempt < 8; ++attempt) {
+                takeForeground(hwnd);
+                pumpMessages(quit_);
+                hr = swap->SetFullscreenState(TRUE, output.Get());
+                if (hr != DXGI_ERROR_NOT_CURRENTLY_AVAILABLE) break;
+                Sleep(250);
+            }
             if (SUCCEEDED(hr)) {
                 pumpMessages(quit_);
                 DXGI_MODE_DESC again = got;
