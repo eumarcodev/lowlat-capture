@@ -206,7 +206,8 @@ Tools used in the analysis:
 
 AI writes much of the code and analysis in this project, but nothing here is improvised. The
 problem, the goals, the architecture, the acceptance criteria and the quality rules are mine, and
-the AI works inside them. Each rule below can be checked in the repository itself:
+the AI works inside them. They are the same rules I apply in my professional work, and each one
+can be checked in the repository itself:
 
 1. **Measure before claiming.** A gain counts only with a real measurement: before and after, on
    the same PC, port and settings, with medians and percentiles (never a single number) and without

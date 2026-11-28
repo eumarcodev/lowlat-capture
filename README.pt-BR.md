@@ -250,7 +250,8 @@ O repositório `sandbox-pokhara/ms21xx-firmware-research`, citado no plano origi
 
 A IA escreve boa parte do código e das análises deste projeto, mas nada aqui é feito no improviso.
 O problema, as metas, a arquitetura, os critérios de aceite e as regras de qualidade são meus, e a
-IA trabalha dentro deles. Cada regra abaixo pode ser conferida no próprio repositório:
+IA trabalha dentro deles. São as mesmas regras que aplico no meu trabalho profissional, e cada uma
+pode ser conferida no próprio repositório:
 
 1. **Medir antes de afirmar.** Um ganho só conta com medição real: antes e depois, no mesmo PC,
    porta e configuração, com mediana e percentis (nunca um número solto) e sem o aquecimento. Quando
