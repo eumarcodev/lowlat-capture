@@ -6,8 +6,9 @@ Measure and reduce the delay of USB (UVC) HDMI capture cards on Windows, so a co
 on the PC monitor through the capture card. First target: MacroSilicon MS2131-class cards
 (`USB\VID_345F&PID_2131`, "USB3 Video") feeding OBS Studio, Veyra and PushFPS.
 
-> Status: the measurement tool (`lowlat-probe`) works. A modified firmware with a genlock cuts the
-> card's mean delay by 12 % and its stutters by 84 % on the reference card (see
+> Status: the measurement tool (`lowlat-probe`) works. A modified firmware (FW4.5c: genlock plus a
+> single buffer) cuts the card's mean delay by 49 % (41.6 → 21.1 ms) and its stutters by 87 % on the
+> reference card. HDMI in → photons with PushFPS drops from 62 to 46 ms (see
 > [Firmware results](#firmware-results)). Nothing here replaces or modifies Windows drivers.
 
 > **⚠️ Warning: use at your own risk.** The firmware tools (`tools/fw-probe/`) read and can **write**
@@ -71,8 +72,10 @@ Loopback on the reference card (MF YUY2 1080p60, 60 Hz source, display → app):
   (the single buffer turns on before the phase reaches its target). A source that is not at 60 or
   59.94 Hz (for example ~59.7 Hz retro consoles) keeps the single buffer on with a rotating phase,
   which may tear; `genlock_ctl.py sbmode 0` turns the single buffer off (volatile).
-- **Not tested yet:** a real console (PS5) and HDMI → photons with FW4.5c (stock: ~62 ms with
-  PushFPS).
+- **HDMI in → photons (phone test, PushFPS):** **46 ms** with FW4.5c, against 62 ms with stock
+  (−16 ms, −26 %). The card part is now ~21 ms; the remaining ~25 ms are PushFPS, Windows
+  composition and the monitor refresh ([evidence](docs/evidence/phone-test-fw45c-2026-11-28.md)).
+- **Not tested yet:** a real console (PS5).
 
 Details: [FW4.3](docs/evidence/fw4-3-genlock-tuning-2026-11-28.md),
 [FW4.4](docs/evidence/fw4-4-genlock-on-2026-11-28.md),
@@ -133,7 +136,7 @@ which takes twice as long at 30 fps. HDMI to photons:
 
 | Setup | Total |
 |---|---|
-| 1080p60, no frame generation | **62 ms** (measured) |
+| 1080p60, no frame generation | **62 ms** (measured; **46 ms** with FW4.5c) |
 | 1080p60 + frame generation 2x (60 → 120) | 72 ms (measured) |
 | 1080p30 + frame generation 2x (30 → 60) | **~100 ms** (estimate) |
 
@@ -156,8 +159,9 @@ The binary is `build/release/src/probe/lowlat-probe.exe`.
 
 ## Roadmap
 
-Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md). In short: test FW4.5c with a real console (the PS5)
-and measure HDMI → photons, aiming at 20–35 ms. More cards from different sellers, an SPI programmer and an end-user app come
+Full roadmap: [docs/ROADMAP.md](docs/ROADMAP.md). In short: test FW4.5c with a real console (the PS5).
+HDMI → photons is 46 ms with FW4.5c; getting to 20–35 ms now needs work on the PC side (app,
+composition, refresh). More cards from different sellers, an SPI programmer and an end-user app come
 only if the project gets traction and the result on the current card is satisfying in daily use.
 
 ## Contributing
