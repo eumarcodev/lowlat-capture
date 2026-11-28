@@ -21,7 +21,7 @@ Everything here runs on the one card we have (see the README, "Reference card").
 | FW4.4 | Genlock on by default, full tests (loopback 60/59.94 Hz, PS5, 1 h soak) | **Written, 60 Hz passed**: 2 h soak mean 36.45 ms, 1.0 slip/min, 0 restarts; 59.94 Hz and 4K input held, 720p untouched; PS5 open ([evidence](evidence/fw4-4-genlock-on-2026-11-28.md)) |
 | FR | Fast output readout (shorter line or faster pixel clock, keep 60 fps) | **Tested** (volatile): the readout follows the timing; shorter line −1.7 ms; 240 MHz corrupts the image, 160 MHz is the limit ([evidence](evidence/fr-sb-tests-2026-11-28.md)) |
 | SB | Single buffer, readout trailing the write | **Works** (volatile, 3 min): mean 20.84 ms, p95 22.16, picture checked by eye ([evidence](evidence/fr-sb-tests-2026-11-28.md)) |
-| FW4.5 | Single buffer + genlock target 30 baked into the image | **Done (FW4.5c)**: 20 min soak mean 21.08 ms, p95 22.20, 0.8 slips/min, no release during a run; FW4.5 and FW4.5b toggled on hardware ([evidence](evidence/fw4-5-single-buffer-2026-11-28.md)) |
+| FW4.5 | Single buffer + genlock target 30 baked into the image | **Done (FW4.5c)**: 20 min soak mean 21.08 ms, p95 22.20, 0.8 slips/min, no release during a run; FW4.5 and FW4.5b toggled on hardware ([evidence](evidence/fw4-5-single-buffer-2026-11-28.md)). Phone test HDMI → photons with PushFPS: 46 ms (stock 62) ([evidence](evidence/phone-test-fw45c-2026-11-28.md)) |
 | Docs | README: reference hardware and USB port, troubleshooting section | To do (AI models and mistakes: done) |
 
 ## Later, only if the project gets traction
