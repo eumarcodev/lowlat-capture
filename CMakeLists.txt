@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(lowlat_capture
-    VERSION 0.3.0
+    VERSION 0.4.0
     DESCRIPTION "Low-latency UVC capture tools for Windows"
     LANGUAGES CXX)
 

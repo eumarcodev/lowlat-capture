@@ -33,7 +33,8 @@ struct GenOptions {
     bool exclusive = true;  // exclusive fullscreen with a mode switch; false = borderless window
     bool stamps = true;     // draw the machine-readable stamps
     bool clock = true;      // draw the predicted display time in ms (for the phone test)
-    double windowScale = 1.0;  // borderless window size as a fraction of the output (top-left)
+    double windowScale = 1.0;  // borderless window size as a fraction of the output
+    bool windowBottom = false;  // place that window in the bottom-left corner instead of top-left
 };
 
 struct DisplayRecord {

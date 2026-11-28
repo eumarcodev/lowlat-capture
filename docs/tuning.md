@@ -28,12 +28,24 @@ drops a frame. No Windows setting, API or format changed this average.
 | Frame Server mode | Leave at default | No difference (41.8 vs 41.8 ms). |
 | Overlay notifications | Turn off GPU/launcher toasts (AMD Software, Xbox Game Bar, Steam) | They draw over the game picture for seconds after every fullscreen switch. |
 
-## After the capture: app and display (*pending*)
+## After the capture: app and display
 
-This part is measured with the phone test ([measurement.md](measurement.md#4-phone-test-what-reaches-the-eye))
-and is where the remaining gains are expected:
+Measured with the phone test, see [evidence/phone-test-2026-11-27.md](evidence/phone-test-2026-11-27.md).
+Total from HDMI input to photons, relative to drawing natively on the same 165 Hz monitor:
 
-- app in fullscreen, FreeSync/VRR on, monitor at its highest refresh rate (165 Hz on the reference
-  PC: the wait for the next refresh averages ~3 ms instead of ~8 ms at 60 Hz);
-- OBS: "Video Capture Device" → buffering off; PushFPS: "Lowest latency";
-- compare against the native counter (`lowlat-probe counter`).
+| Setup (PushFPS 4.5.8, "Lowest latency" on) | Median | p5–p95 |
+|---|---|---|
+| Windowed, frame generation off | **62 ms** | 49–76 |
+| Fullscreen, frame generation off | 66 ms | 53–78 |
+| Windowed, frame generation 2× (FSR 4 ML) | 72 ms | 60–92 |
+
+| Setting | Recommendation | Measured effect |
+|---|---|---|
+| Frame generation | Off for fast games where every ms counts; on (2×) when smoothness matters more | +~10 ms |
+| Fullscreen vs window | Either | No measurable difference (within the card's ±8 ms drift) |
+| Monitor refresh | Highest the monitor supports (165 Hz here) | The wait for the next refresh averages ~3 ms at 165 Hz vs ~8 ms at 60 Hz. *Not compared directly.* |
+
+Of the 62 ms, ~41 ms are the card, USB and driver (fixed, see above) and ~21 ms are PushFPS,
+Windows composition and the wait for the monitor's next refresh.
+
+Still pending: FreeSync/VRR on vs off, OBS, and the final check with the PS5.

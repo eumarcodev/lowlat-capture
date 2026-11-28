@@ -19,7 +19,7 @@ using namespace lowlat;
 
 namespace {
 
-constexpr char kVersion[] = "0.3.0";
+constexpr char kVersion[] = "0.4.0";
 
 void usage()
 {
@@ -48,6 +48,7 @@ void usage()
         "  --gen-hz N          generator refresh rate                 (default 60)\n"
         "  --windowed          borderless window instead of exclusive fullscreen\n"
         "  --force             allow exclusive fullscreen on the primary display\n"
+        "  --bottom            counter: small window (30%%) in the bottom-left corner instead of the top-left quarter\n"
         "  --seconds S         measured duration                      (default 180)\n"
         "  --warmup S          seconds discarded at the start         (default 2)\n"
         "  --label TEXT        added to the result file names\n"
@@ -65,6 +66,7 @@ struct Args {
     double genHz = 60.0;
     bool windowed = false;
     bool force = false;
+    bool bottom = false;
     double seconds = 180;
     double warmup = 2;
     std::string label;
@@ -107,6 +109,7 @@ bool parseArgs(int argc, char** argv, Args& a)
         } else if (k == "--gen-hz") a.genHz = std::stod(next());
         else if (k == "--windowed") a.windowed = true;
         else if (k == "--force") a.force = true;
+        else if (k == "--bottom") a.bottom = true;
         else if (k == "--seconds") a.seconds = std::stod(next());
         else if (k == "--warmup") a.warmup = std::stod(next());
         else if (k == "--label") a.label = next();
@@ -305,7 +308,10 @@ int cmdCounter(const Args& a, bool generatorOnly)
     } else {
         g.exclusive = false;
         g.stamps = false;
-        g.windowScale = 0.5;  // top-left quarter, leaves room for the app under test
+        // Top-left quarter by default; with --bottom a smaller window (30 %) in the bottom-left corner,
+        // so it stays clear of a fullscreen app whose picture fills the screen.
+        g.windowScale = a.bottom ? 0.3 : 0.5;
+        g.windowBottom = a.bottom;
     }
     Generator gen;
     std::string err;

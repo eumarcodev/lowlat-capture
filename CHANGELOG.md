@@ -5,6 +5,22 @@ versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-27
+
+### Added
+
+- Phone (glass-to-glass) test: `tools/phone-reader/read_clocks.py` reads both millisecond clocks
+  from a 240 fps slow-motion video. `counter --bottom` places a small counter for fullscreen apps.
+- Results with PushFPS 4.5.8: 62 ms windowed, 66 ms fullscreen, 72 ms with FSR 4 ML frame
+  generation 2x, from HDMI input to photons ([evidence](docs/evidence/phone-test-2026-11-27.md)).
+  `docs/tuning.md` updated.
+
+### Fixed
+
+- The exclusive-fullscreen generator was dropped whenever another window took the focus: the
+  counter no longer takes the focus, and the generator re-enters fullscreen and retries failed
+  presents.
+
 ## [0.3.0] - 2026-11-27
 
 ### Added
