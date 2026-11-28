@@ -283,6 +283,12 @@ O roadmap completo está em [docs/ROADMAP.md](docs/ROADMAP.md). Em resumo:
   gravador SPI para testar mais chips e firmwares, e fazer um aplicativo simples para quem não tem
   conhecimento de hardware.
 
+**As melhorias do PushFPS são desenvolvidas, testadas e lançadas no meu fork,
+[eumarcodev/PushFPS](https://github.com/eumarcodev/PushFPS).** Para testá-las, use as versões do
+fork. Cada mudança também é oferecida ao projeto original
+([DosukaSOL/PushFPS](https://github.com/DosukaSOL/PushFPS)) como pull request. Quando uma for
+mesclada lá, aviso aqui.
+
 ## Contribuir
 
 Relatos de outras placas são muito bem-vindos: a saída do `tools/usb-probe` mais uma medição com o

@@ -258,6 +258,12 @@ inside the 20–35 ms goal. After that comes the same work in a PushFPS fork, wi
 request upstream. More cards from different sellers, an SPI programmer and an end-user app come
 only if the project gets traction and the result on the current card is satisfying in daily use.
 
+**PushFPS improvements are developed, tested and released in my fork,
+[eumarcodev/PushFPS](https://github.com/eumarcodev/PushFPS).** Use the fork's versions to test
+them. Each change is also offered to the original project
+([DosukaSOL/PushFPS](https://github.com/DosukaSOL/PushFPS)) as a pull request. When one is merged
+there, I say so here.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Card reports (`tools/usb-probe` output plus a latency run)
