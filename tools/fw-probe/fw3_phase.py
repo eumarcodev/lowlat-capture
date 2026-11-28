@@ -1,0 +1,126 @@
+"""FW3 volatile phase experiment for MS2131 cards (owner-approved register list only).
+
+All writes go to chip RAM/registers and are lost when the card is re-plugged. Flash commands are
+never sent. Writes used:
+  - output vtotal  XDATA 0xF624/0xF625 (16-bit LE), loaded by writing 1 to 0xF620 (strobe)
+  - Timer 1 htotal-trim streak counters XDATA 0x1C42 and 0x1C45, held at 0
+
+Commands:
+  status  [--seconds N]                    read-only log, once per second
+  drift   --vtotal V --seconds N [--delay D]
+          waits D s, sets vtotal V for N s while holding the trim counters at 0, then restores
+  restore --vtotal V                       write vtotal V + strobe (manual recovery)
+
+Every line is stamped with QPC time in 100 ns units (same clock as lowlat-probe's arrival_hns).
+"""
+import argparse
+import ctypes
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hid_readonly_probe import Card, hid  # noqa: E402
+
+ALLOWED_WRITES = {0xF624, 0xF625, 0xF620, 0x1C42, 0x1C45}
+
+
+def qpc_hns():
+    c, f = ctypes.c_longlong(), ctypes.c_longlong()
+    ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(c))
+    ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f))
+    return c.value * 10_000_000 // f.value
+
+
+class Fw3Card(Card):
+    def write_x(self, addr, val):
+        if addr not in ALLOWED_WRITES:
+            raise RuntimeError(f"write to {addr:#06x} is not on the approved list")
+        out = (ctypes.c_ubyte * 9)(0x01, 0xB6, addr >> 8, addr & 0xFF, val & 0xFF)
+        if not hid.HidD_SetFeature(self.h, out, 9):
+            raise OSError(f"SetFeature failed: {ctypes.get_last_error()}")
+
+    def u16(self, addr):
+        return self.read_x(addr) | (self.read_x(addr + 1) << 8)
+
+    def be16(self, addr):
+        return (self.read_x(addr) << 8) | self.read_x(addr + 1)
+
+    def set_vtotal(self, v):
+        self.write_x(0xF624, v & 0xFF)
+        self.write_x(0xF625, v >> 8)
+        self.write_x(0xF620, 1)
+
+    def hold_trim(self):
+        self.write_x(0x1C42, 0)
+        self.write_x(0x1C45, 0)
+
+    def snapshot(self):
+        return (f"htotal={self.u16(0xF622)} vtotal={self.u16(0xF624)} pclkdiv={self.read_x(0xF006)} "
+                f"fmt={self.read_x(0x30)} fps={self.read_x(0x32)} "
+                f"cnt={self.read_x(0x28) << 8 | self.read_x(0x29)} var1bba={self.be16(0x1BBA)} "
+                f"base1bc1={self.be16(0x1BC1)} streak42={self.read_x(0x1C42)} streak45={self.read_x(0x1C45)} "
+                f"f58e={self.read_x(0xF58E):#04x} f1ac={self.read_x(0xF1AC):#04x} restarts={self.read_x(0x48)}")
+
+
+def log(msg):
+    print(f"{qpc_hns()} {msg}", flush=True)
+
+
+def output_running(c):
+    f0 = c.read_x(0xF1AC)
+    time.sleep(0.05)
+    return c.read_x(0xF1AC) != f0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=["status", "drift", "restore"])
+    ap.add_argument("--seconds", type=float, default=10)
+    ap.add_argument("--delay", type=float, default=0)
+    ap.add_argument("--vtotal", type=int)
+    a = ap.parse_args()
+
+    c = Fw3Card()
+    try:
+        if a.cmd == "status":
+            end = time.time() + a.seconds
+            while time.time() < end:
+                log(c.snapshot())
+                time.sleep(1)
+            return
+
+        if a.cmd == "restore":
+            if not a.vtotal:
+                raise SystemExit("--vtotal required")
+            c.set_vtotal(a.vtotal)
+            log(f"restored vtotal={a.vtotal}; now {c.snapshot()}")
+            return
+
+        if not a.vtotal or not 1100 <= a.vtotal <= 1150:
+            raise SystemExit("--vtotal must be within 1100..1150")
+        time.sleep(a.delay)
+        if not output_running(c):
+            raise SystemExit("no output frames (0xF1AC not moving): start the capture first")
+        orig = c.u16(0xF624)
+        log(f"before: {c.snapshot()}")
+        try:
+            c.set_vtotal(a.vtotal)
+            log(f"DRIFT_START vtotal {orig} -> {a.vtotal}")
+            end = time.time() + a.seconds
+            nxt = 0
+            while time.time() < end:
+                c.hold_trim()
+                if time.time() >= nxt:
+                    log(c.snapshot())
+                    nxt = time.time() + 5
+                time.sleep(0.3)
+        finally:
+            c.set_vtotal(orig)
+            log(f"DRIFT_END vtotal restored to {orig}; {c.snapshot()}")
+    finally:
+        c.close()
+
+
+if __name__ == "__main__":
+    main()
