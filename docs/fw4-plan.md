@@ -1,6 +1,6 @@
 # FW4 plan: firmware genlock for the MS2131 (flash write)
 
-Status: **FW4.0 done (2026-11-28), nothing written to flash.** Each step below has a gate; the owner
+Status: **FW4.0 done (2026-11-28, revised after review), nothing written to flash.** Each step below has a gate; the owner
 approves every step that writes to the flash. FW4.0 results:
 [fw4-0-prep-2026-11-28.md](evidence/fw4-0-prep-2026-11-28.md).
 
@@ -32,19 +32,29 @@ SPI programmer can recover is accepted. The design keeps that risk small:
   and `FE` erase all run there, so a main-loop hang still leaves the recovery path working
   (evidence below). `FF` (deferred erase) and the `FC`/`0x7F02` request need the main loop: the
   recovery tool must use `FE`, not `FF`;
-- the routine has no calls, one bounded loop (the 128-byte state init), never writes IRAM or
-  R0–R7, never touches `EA`/`IE`, and leaves by a tail jump to the stock `0xb525`, so the stock code
-  runs at its stock stack depth;
-- FW4.1 first proves the write path with a code-identical image (timestamp only), FW4.2 ships the
-  routine disabled by default (stock behaviour unless a volatile HID write enables it).
+- the routine has no calls and no loops (no backward branch), so it cannot hang by itself; it never
+  writes IRAM or R0–R7, never touches `EA`, only masks `ET1` for the two htotal byte writes, and
+  leaves by a tail jump to the stock `0xb525`, so the stock code runs at its stock stack depth. A
+  wild jump (corrupted code or a wrong encoding) is not covered by the INT0 argument;
+- without the host-written 8-byte magic at `0x5C30` the routine writes nothing (power-on RAM is
+  random); the block is initialized by the host over HID, never by the firmware;
+- the sequence isolates the risks: FW4.1 proves the write path with a code-identical image
+  (timestamp only), FW4.1b adds the routine and the new code length but never calls it (loader and
+  checksums only), FW4.2 installs the hook with the routine disabled.
 
 Rules:
 - No SPI programmer (owner decision above). If one becomes available later, read the chip once and
   compare it with the HID backup before the next write.
 - Every image is built from the verified backup by a script, never edited by hand; header and code
   checksums recomputed and checked; code length at most `0xfba0` (largest vendor build).
-- Writes use erase → program → read back and compare, retry, and restore the backup on failure
-  (`ms2131_flash.py` behaviour). Never unplug during a write.
+- Writes use `tools/fw-probe/flash_write.py`: refuses unless the current flash SHA-256 equals
+  `--expect-current`, erase with `FE` (never the deferred `FF`), program, full `F7` read-back
+  compare, 3 attempts, then automatic restore of the content read at the start (3 attempts). Also
+  works with the mask-ROM device `534D:2130`. Tested offline only (mock HID,
+  `test_flash_write.py`).
+- **Never unplug or re-plug the card during a write, or after a failed one, until a read-back
+  equals a known-good image byte for byte.** While powered the card runs its old firmware from RAM
+  and keeps answering HID; a re-plug boots whatever the flash holds.
 - The vendor firmware is never committed or published. Only the patch script is published; it
   applies to the user's own backup after a SHA-256 check (danilobreda's model).
 
@@ -55,14 +65,18 @@ Rules:
 - ~~Owner: buy a CH341A programmer + SOIC-8 clip~~: dropped, owner accepts the risk (above).
 - **Done:** HID path when the main loop hangs: dispatcher runs in INT0, recovery commands still
   answered (static analysis).
-- **Done:** XDATA `0x5C00–0x5C7F` is RAM (pattern written with `B6`, read back, unchanged after
-  30 s, no capture running); no code reference to `0x5C00–0x5CFF`. Power-on content is random.
-  Not yet checked: that nothing overwrites it during a capture (do it in FW4.3, before tuning).
+- **Done:** XDATA `0x5C00–0x5C7F` is RAM: pattern written with `B6`, read back, unchanged after
+  30 s; not aliased (`0x0C00`, `0x1C00`, `0x3C00`, `0x7C00`, `0xDC00` + `0x7F` did not follow the
+  pattern); unchanged after captures YUY2, MJPEG, NV12 1080p60, YUY2 720p60 and two 3-minute runs,
+  with stream stop/start in between; no code reference to `0x5C00–0x5CFF`. Power-on content is
+  random. Not checked: a USB re-enumeration (a re-plug clears the RAM anyway).
 - **Done:** `tools/fw-probe/patch_genlock.py` (image builder with a small 8051 assembler),
-  `tools/fw-probe/sim8051.py` (8051 simulator) and `tools/fw-probe/test_genlock.py` (closed-loop
-  tests: locked, drifting 59.94/60.06 Hz, frozen and sparse input edges, stream stop, jitter, fuzz).
+  `tools/fw-probe/sim8051.py` (8051 simulator), `tools/fw-probe/test_genlock.py` (closed-loop
+  tests: locked, drifting 59.94/60.06 Hz, frozen and sparse input edges, stream stop, jitter, fuzz,
+  random RAM, strobe handling), `tools/fw-probe/flash_write.py` + `test_flash_write.py`.
 
-Gate: RAM area confirmed; simulator tests pass. **Passed** (no programmer read, see decision).
+Gate: RAM area confirmed; simulator and writer tests pass. **Passed** (no programmer read, see
+decision).
 
 ### FW4.1 Write-path test (first flash write)
 
@@ -72,21 +86,41 @@ Image = backup with only the build timestamp bytes `0x0C–0x0F` changed (`19 04
 `6d0eeab4c923c56d5b55746d897239ac89ba57f420afe7384b03ce180089f24a`. Those bytes are outside both
 checksums, so the code is identical. Proves erase/program/verify and that the card boots our writes.
 
-Gate: card boots, `B5` read of the header shows the new timestamp, loopback run unchanged
-(mean within noise of a stock run), PS5 picture OK. Owner approval before writing.
+Write: `python -I tools/fw-probe/flash_write.py fw-backup/ms2131_fw41_timestamp.bin
+--expect-current 22c054b0cd8635267b654287e861d0f5abee19e323b51ef964b28170545eba9b --yes-write-flash`.
+
+Gate: the writer prints VERIFIED; after a re-plug the card enumerates as `345F:2131`; a full `F7`
+flash read (`flash_backup.py`; the header is not in XDATA, so `B5` cannot show it) equals the image
+(SHA-256 above, new timestamp at `0x0C`); loopback run unchanged (mean within noise of a stock run);
+PS5 picture OK. Owner approval before writing.
+
+### FW4.1b Code length test (routine present, never called)
+
+Image = stock code + the genlock routine appended at `0xf4c7`, code length `0xf85a`, checksums
+recomputed at the new end, timestamp unchanged, **hook not installed**, so only stock code runs:
+`patch_genlock.py length` → `fw-backup/ms2131_fw41b_length_v2.bin`, SHA-256
+`c298e58efeeb3a090150bbefe3892adc42bfa4c979315025e4c57c62e5cade77`. A boot failure here can only be
+the loader or the checksums (longer code), not the routine.
+
+Gate: as FW4.1 (VERIFIED, boots, `F7` read equals the image, loopback within noise). Owner approval
+before writing.
 
 ### FW4.2 Genlock routine, disabled by default
 
 Patch (all in the free area after `0xf4c7`):
 
+Image: `patch_genlock.py genlock` → `fw-backup/ms2131_fw42_genlock_v2.bin`, SHA-256
+`8ed74fc3c0dddc84d37cc575cd5b20526733a5e720ef5a6b1c3a24f08b5d9ca5` (= FW4.1b + the 2-byte hook).
+
 1. Hook: at `0x5110` replace `lcall 0xb525` with `lcall <genlock>` (`0xf4c7`); `<genlock>` runs
    the body, then tail-jumps (`ljmp`) to `0xb525`, so the stock routine runs at its stock stack
    depth. Same length, every main-loop pass.
-2. State in XDATA `0x5C00–0x5C7F`: enable (`0x5C00` = `0xA5`), signature `GL` + version, target,
-   dead band, half period, period, max gap (passes), step; counters and a ring of the last 32 phase
-   readings at `0x5C40`. Power-on RAM is random, so the routine clears the block and writes inert
-   defaults (disabled, dead band `0xFFFF`) whenever the signature is missing. Settable over HID for
-   tuning (rare writes). Layout: top of `patch_genlock.py`.
+2. State in XDATA `0x5C00–0x5C7F`, written by the host over HID (`patch_genlock.host_block()`:
+   break the magic, write parameters and zeroed state, write the magic last): magic `G L K 02` +
+   complements at `0x5C30–0x5C37`, enable `0x5C00` = `0xA5`, target, dead band, half period,
+   period, max gap (passes), step, strobe mode; counters and a ring of the last 32 phase readings
+   at `0x5C40`. Without the magic the routine reads 8 bytes and leaves (10 instructions, no
+   writes). Layout: top of `patch_genlock.py`.
 3. Body, only when enabled **and** input 1920x1080 ~60 Hz (`0x22B3` record), output 1920x1080 at
    60 fps (IRAM `0x32` = 60), YUY2 (IRAM `0x30` = 2), stream running:
    - count main-loop passes since the last `0xE160` bit 0 toggle (input frame);
@@ -99,8 +133,16 @@ Patch (all in the free area after `0xf4c7`):
    - ignore a reading when no input edge was seen in the last 1.5 input frames (danilobreda's fix for
      sparse `0xE160` toggles);
    - while active, zero the Timer 1 trim streak counters `0x1C42`/`0x1C45` so the stock loop does not
-     fight the genlock.
-4. Disabled (flag 0) the routine only calls `0xb525`: stock behaviour.
+     fight the genlock; the Timer 1 trim also writes `0xF622/23` (`0x62C2`, `0x6303`), so `ET1` is
+     masked for our LO/HI pair (saved in PSW.F0, restored);
+   - strobe: mode 1 writes `0xF620` = 1 only when bit 0 is clear (otherwise on a later pass); mode
+     0 writes no strobe and relies on the stock watchdog `0x993B`, which re-strobes periodically, as
+     the stock trim does. The base `0x1BC1` is written only by the mode setup (`0x429E`); the
+     Timer 1 ISR only reads it (`0xE2F1`), so steering cannot move the base.
+4. Magic present and enable ≠ `0xA5`: restores the base once if it had steered, then nothing.
+   No magic: stock behaviour, no writes.
+5. A soft reset keeps XDATA (startup clears only IRAM): the magic and enable survive it, so the
+   host clears the enable before any reset request; a re-plug clears the block.
 
 Gate: boots with genlock disabled, loopback and PS5 behave like stock (FW4.1 numbers). Owner approval
 before writing.
@@ -112,8 +154,13 @@ step, reading the log only between runs. Pick the target with the lowest stable 
 from the slip point (FW3 floor: ~36.5 ms). Measure the main-loop pass rate from the log (needed to
 turn milliseconds into passes).
 
+Watch the watchdog: a strobe written right before `0xb525` can still be pending when `0x993B`
+strobes on the same pass; it then polls `0xF041` and may call the pipeline restart `0xE132`
+(counted in IRAM `0x48`). Read IRAM `0x48` before and after every run; try strobe mode 0 if it
+moves. Also check that nothing overwrites `0x5C00–0x5C7F` while the genlock runs.
+
 Gate: a 3-minute loopback run with mean ≤ 37.5 ms (≥ 3 ms below the F2 mean 41.8, above the noise),
-≤ 1 slip per minute, no restarts (IRAM `0x48`).
+≤ 1 slip per minute, no restarts (IRAM `0x48` unchanged).
 
 ### FW4.4 Genlock enabled by default
 
@@ -135,6 +182,6 @@ Gate: all pass. Then publish the patch script with the measured results.
   which by itself slows the output. htotal is the safe first choice.
 - A 59.94 Hz source needs the output at 59.94 too; the htotal steps must cover ±0.1 % around the base.
   Simulator: step 1 (0.042 %) cannot hold 59.94 Hz, step 3 (0.127 %) can.
-- Routine cost: ~96 instructions on a pass without edges, up to ~325 at an output edge (672 once, at
-  init). Our pass rate and instruction time are unknown, so FW4.3 must measure the pass rate with
-  the genlock enabled.
+- Routine cost: 10 instructions without the magic, 42 with the magic and disabled, 114 on an
+  enabled pass without edges, up to 355 at an output edge. Our pass rate and instruction time are
+  unknown, so FW4.3 must measure the pass rate with the genlock enabled.

@@ -22,14 +22,20 @@ from sim8051 import CPU, Halt  # noqa: E402
 
 BASE_H = 2370
 OUT_HZ_AT_BASE = 60.0
-MAX_STEPS = 5000          # far above the longest path (~700 instructions)
+MAX_STEPS = 5000          # far above the longest path (~400 instructions)
 
 
 class Card:
-    """Model of the card around the routine. Times in seconds."""
+    """Model of the card around the routine. Times in seconds.
+
+    htotal: the routine writes 0xF622/23 (the register); the output period changes when the value
+    is loaded, which happens at the next output frame after 0xF620 bit 0 is set (strobe), and the
+    hardware then clears bit 0. The stock watchdog 0x993B also strobes now and then
+    (stock_strobe_s). Interrupts are not modelled (see the evidence note)."""
 
     def __init__(self, passes_per_s=2000, in_hz=60.0, jitter=0.0, phase_ms=5.0, seed=1,
-                 toggle_prob=1.0, step=3, enabled=True, target_frac=0.3, dead_passes=1):
+                 toggle_prob=1.0, step=3, enabled=True, target_frac=0.3, dead_passes=1,
+                 strobe_mode=1, stock_strobe_s=0.25, host_init=True):
         self.rng = random.Random(seed)
         routine, labels = pg.build_routine(pg.STOCK_CODE_LEN)
         code = bytearray(0x10000)
@@ -42,6 +48,7 @@ class Card:
         cpu.sfr[0x81] = 0x60                      # SP somewhere in the main-loop range
         cpu.sfr[0xD0] = 0x00
         cpu.sfr[0xF0] = 0x3C
+        cpu.sfr[0xA8] = 0x8F                      # IE: EA, ET1, EX1, ET0, EX0
         for i in range(0x80):
             cpu.iram[i] = self.rng.randrange(256)
         cpu.iram[pg.IRAM_FMT], cpu.iram[pg.IRAM_FPS] = 2, 60
@@ -50,6 +57,7 @@ class Card:
             x[i] = self.rng.randrange(256)
         x[pg.BASE], x[pg.BASE + 1] = BASE_H >> 8, BASE_H & 0xFF
         x[pg.HT_LO], x[pg.HT_HI] = BASE_H & 0xFF, BASE_H >> 8
+        x[pg.STROBE] = 0
         x[pg.IN_W:pg.IN_W + 4] = bytes([0x07, 0x80, 0x04, 0x38])
         x[pg.IN_RATE], x[pg.IN_RATE + 1] = divmod(int(round(in_hz * 100)), 256)
         cpu.xread_hooks[pg.E160] = lambda: self.e160
@@ -67,20 +75,20 @@ class Card:
         self.in_frames = 0
         self.f1ac = 0
         self.out_pos = 1.0 - phase_ms / 1000 * OUT_HZ_AT_BASE  # output edge phase_ms after input edge
-        self.h = BASE_H
-        self.strobes = []                         # (t, htotal)
+        self.h = BASE_H                           # loaded (active) htotal
+        self.writes = []                          # (t, htotal) written by the routine
+        self.loads = []                           # (t, htotal) loaded by the hardware
+        self.n_strobes = 0
+        self.stock_strobe_s = stock_strobe_s
+        self.next_stock_strobe = stock_strobe_s
         self.max_steps = 0
-        # first pass initializes the state block (random RAM -> signature missing)
-        self.run_pass()
-        assert self.cpu.x[pg.EN] == 0, "init must leave the routine disabled"
-        period = passes_per_s / in_hz
-        self.set16(pg.PERIOD, int(round(period)))
-        self.set16(pg.HALF, int(round(period / 2)))
-        self.set16(pg.MAXGAP, int(round(period * 1.5)))
-        self.set16(pg.TARGET, int(round(period * target_frac)))
-        self.set16(pg.DEAD, dead_passes)
-        x[pg.STEP] = step
-        x[pg.EN] = 0xA5 if enabled else 0
+        if host_init:
+            period = passes_per_s / in_hz
+            for addr, v in pg.host_block(target=int(round(period * target_frac)), dead=dead_passes,
+                                         half=int(round(period / 2)), period=int(round(period)),
+                                         maxgap=int(round(period * 1.5)), step=step,
+                                         strobe_mode=strobe_mode, enable=enabled):
+                x[addr] = v                       # as the host would over HID (B6)
 
     def set16(self, addr, v):
         self.cpu.x[addr], self.cpu.x[addr + 1] = v >> 8, v & 0xFF
@@ -88,13 +96,16 @@ class Card:
     def get16(self, addr):
         return (self.cpu.x[addr] << 8) | self.cpu.x[addr + 1]
 
+    def reg(self):
+        return self.cpu.x[pg.HT_LO] | (self.cpu.x[pg.HT_HI] << 8)
+
     def _b525(self, cpu):
         self.b525_hits += 1
 
     def _strobe(self, v):
         if v & 1:
-            self.h = self.cpu.x[pg.HT_LO] | (self.cpu.x[pg.HT_HI] << 8)
-            self.strobes.append((self.t, self.h))
+            assert not self.cpu.x[pg.STROBE] & 1, "strobe while the previous one is not consumed"
+            self.n_strobes += 1
 
     def phase_ms(self):
         """True phase: time from the last input edge to the last output edge, in ms."""
@@ -108,6 +119,10 @@ class Card:
     def advance(self, dt):
         tin = 1.0 / self.in_hz
         new_t = self.t + dt
+        x = self.cpu.x
+        if self.stock_strobe_s and new_t >= self.next_stock_strobe:   # stock 0x993B re-strobe
+            self.next_stock_strobe += self.stock_strobe_s
+            x[pg.STROBE] |= 1
         if not self.frozen_input:
             frames = int((new_t - self.in_t0) / tin)
             while self.in_frames < frames:
@@ -122,29 +137,36 @@ class Card:
             self.out_pos += dt / tout
             for _ in range(int(self.out_pos) - before):
                 self.f1ac = (self.f1ac + 0x68) & 0xFF
+                if x[pg.STROBE] & 1:              # load at the frame boundary, clear the strobe
+                    x[pg.STROBE] &= 0xFE
+                    if self.reg() != self.h:
+                        self.h = self.reg()
+                        self.loads.append((new_t, self.h))
         self.t = new_t
 
     def run_pass(self):
         cpu = self.cpu
-        sp, b, psw = cpu.sp, cpu.sfr[0xF0], cpu.sfr[0xD0] & 0xFE
+        sp, b, psw, ie = cpu.sp, cpu.sfr[0xF0], cpu.sfr[0xD0] & 0xFE, cpu.sfr[0xA8]
         iram = bytes(cpu.iram[:sp + 1])
         cpu.xwrites.clear()
         hits = self.b525_hits
-        prev_h = self.h
+        prev_reg = self.reg()
         n = cpu.call(self.entry, max_steps=MAX_STEPS)
         self.max_steps = max(self.max_steps, n)
         assert self.b525_hits == hits + 1, "0xb525 not reached exactly once"
         assert (cpu.sp, cpu.sfr[0xF0], cpu.sfr[0xD0] & 0xFE) == (sp, b, psw), "registers not restored"
+        assert cpu.sfr[0xA8] == ie, "IE not restored"
         assert bytes(cpu.iram[:sp + 1]) == iram, "IRAM below SP changed"
         bad = [hex(a) for a, _ in cpu.xwrites if a not in pg.WRITABLE]
         assert not bad, f"write outside the allowed set: {bad}"
-        strobed = [a for a, v in cpu.xwrites if a == pg.STROBE]
-        assert len(strobed) <= 1
-        if strobed:
-            assert self.h != prev_h, f"htotal rewritten with the same value {self.h}"
+        assert sum(1 for a, _ in cpu.xwrites if a == pg.STROBE) <= 1
+        if any(a in (pg.HT_LO, pg.HT_HI) for a, _ in cpu.xwrites):
+            new = self.reg()
+            assert new != prev_reg, f"htotal rewritten with the same value {new}"
             step = cpu.x[pg.STEP] & 7
             base = self.get16(pg.BASE)
-            assert base - step <= self.h <= base + step, f"htotal {self.h} outside base+-{step}"
+            assert base - step <= new <= base + step, f"htotal {new} outside base+-{step}"
+            self.writes.append((self.t, new))
         return cpu.xwrites
 
     def run(self, seconds):
@@ -207,13 +229,60 @@ class GenlockTests(unittest.TestCase):
             card.advance(1 / card.p)
             writes += card.run_pass()
         self.assertEqual(writes, [])
-        self.assertEqual(card.strobes, [])
+        self.assertEqual(card.writes, [])
 
-    def test_init_from_random_ram_is_disabled(self):
-        for seed in range(20):
-            card = Card(seed=seed, enabled=False)
-            self.assertEqual(card.cpu.x[pg.SIG:pg.SIG + 3], b"GL\x01")
-            self.assertEqual(card.cpu.x[pg.EN], 0)
+    def test_random_ram_writes_nothing(self):
+        # Power-on RAM is random: without the host-written magic the routine must write nothing,
+        # whatever ACTIVE/PENDING/EN happen to hold; also with 7 of the 8 magic bytes right.
+        for seed in range(30):
+            card = Card(seed=seed, host_init=False, in_hz=59.94, phase_ms=8)
+            x = card.cpu.x
+            x[pg.EN], x[pg.ACTIVE], x[pg.PENDING] = 0xA5, 1, 1
+            x[pg.HT_LO] ^= 0x01                    # register differs from base
+            if seed % 2:
+                x[pg.MAGIC:pg.MAGIC + 8] = pg.MAGIC_BYTES
+                x[pg.MAGIC + seed % 8] ^= 0x01 << (seed % 7)
+            writes = []
+            for _ in range(500):
+                card.advance(1 / card.p)
+                writes += card.run_pass()
+            self.assertEqual(writes, [], f"seed {seed}")
+
+    def test_host_block_order(self):
+        w = pg.host_block(target=10, dead=1, half=16, period=33, maxgap=50, step=3)
+        self.assertEqual(w[0], (pg.MAGIC, 0))                     # magic broken first
+        self.assertEqual(w[-1], (pg.MAGIC, pg.MAGIC_BYTES[0]))   # and completed last
+        self.assertEqual({a for a, _ in w}, set(range(pg.S, pg.STATE_END)))
+
+    def test_no_strobe_mode_uses_stock_strobes(self):
+        card, start, err = self._converges(59.94, step=7, strobe_mode=0, stock_strobe_s=0.05)
+        self.assertEqual(card.n_strobes, 0)
+        self.assertLess(err, 2.0, f"start {start:.2f} ms, end {err:.2f} ms")
+
+    def test_strobe_waits_for_previous_load(self):
+        # The stock watchdog may have strobed just before: bit 0 still set at our write.
+        card = Card(in_hz=59.94, step=7, phase_ms=8.0, stock_strobe_s=0)
+        seen = 0
+        for i in range(6000):
+            card.advance(1 / card.p)
+            if (i // 7) % 3 == 0:
+                card.cpu.x[pg.STROBE] |= 1
+            card.run_pass()
+            seen += card.cpu.x[pg.PENDING] == 1
+        self.assertGreater(seen, 0, "pending path not exercised")
+        self.assertGreater(card.n_strobes, 0)
+
+    def test_timer1_masked_during_htotal_write(self):
+        card = Card(in_hz=59.94, step=7, phase_ms=8.0)
+        cpu = card.cpu
+        states = []
+        cpu.xwrite_hooks[pg.HT_LO] = lambda v: states.append(cpu.sfr[0xA8] & 0x08)
+        cpu.xwrite_hooks[pg.HT_HI] = lambda v: states.append(cpu.sfr[0xA8] & 0x08)
+        card.run(1.0)
+        self.assertTrue(states and not any(states))
+        cpu.sfr[0xA8] = 0x87                       # ET1 off before: must stay off
+        card.run(0.5)
+        self.assertEqual(cpu.sfr[0xA8], 0x87)
 
     def test_wrong_mode_does_nothing(self):
         cases = {
@@ -228,13 +297,13 @@ class GenlockTests(unittest.TestCase):
             card = Card(in_hz=59.94, phase_ms=8)
             change(card.cpu.x, card.cpu.iram)
             card.run(1.0)
-            self.assertEqual(card.strobes, [], name)
+            self.assertEqual(card.writes, [], name)
 
     def test_locked_holds_with_few_writes(self):
         card = Card(in_hz=60.0, phase_ms=5.0, target_frac=0.3)  # target 5.0 ms at 60 Hz
         card.run(3.0)
         self.assertLess(abs(card.phase_err_ms()), 1.5)
-        self.assertLessEqual(len(card.strobes), 20)
+        self.assertLessEqual(len(card.writes), 20)
 
     def _converges(self, in_hz, step, seconds=4.0, **kw):
         card = Card(in_hz=in_hz, step=step, phase_ms=8.0, target_frac=0.3, **kw)
@@ -250,7 +319,7 @@ class GenlockTests(unittest.TestCase):
         card, start, err = self._converges(59.94, step=7)
         self.assertGreater(start, 2.0)
         self.assertLess(err, 1.5, f"start {start:.2f} ms, end {err:.2f} ms")
-        self.assertLess(len(card.strobes), 400)
+        self.assertLess(len(card.writes), 400)
 
     def test_drift_6006_converges_and_holds(self):
         card, start, err = self._converges(60.06, step=7)
@@ -273,7 +342,7 @@ class GenlockTests(unittest.TestCase):
         card.run(1.0)
         self.assertEqual(card.h, BASE_H)
         self.assertGreater(card.get16(pg.NIGN), nign + 30)
-        writes_after = [s for s in card.strobes if s[0] > card.t - 0.9]
+        writes_after = [s for s in card.writes if s[0] > card.t - 0.9]
         self.assertEqual(writes_after, [], "htotal rewritten while the input is frozen")
 
     def test_sparse_input_toggles(self):
@@ -287,20 +356,20 @@ class GenlockTests(unittest.TestCase):
         card, _, _ = self._converges(59.94, step=7, seconds=2.0)
         card.frozen_output = True
         card.run(0.5)
-        self.assertEqual(card.h, BASE_H)
+        self.assertEqual(card.reg(), BASE_H)       # loads only at output frames, so check the register
         self.assertEqual(card.cpu.x[pg.ACTIVE], 0)
-        n = len(card.strobes)
+        n = len(card.writes)
         card.run(0.5)
-        self.assertEqual(len(card.strobes), n)
+        self.assertEqual(len(card.writes), n)
 
     def test_disable_while_active_restores_base(self):
         card, _, _ = self._converges(59.94, step=7, seconds=2.0)
         card.cpu.x[pg.EN] = 0
         card.run(0.2)
         self.assertEqual(card.h, BASE_H)
-        n = len(card.strobes)
+        n = len(card.writes)
         card.run(0.5)
-        self.assertEqual(len(card.strobes), n)
+        self.assertEqual(len(card.writes), n)
 
     def test_fuzz_random_state(self):
         rng = random.Random(7)
@@ -309,14 +378,14 @@ class GenlockTests(unittest.TestCase):
                         toggle_prob=rng.choice([1.0, 0.5]))
             for i in range(pg.TARGET, pg.STEP + 1):       # random parameters
                 card.cpu.x[i] = rng.randrange(256)
-            for i in range(pg.LASTIN, pg.STATE_END):      # random runtime state
+            for i in range(pg.LASTIN, pg.MAGIC):          # random runtime state
                 card.cpu.x[i] = rng.randrange(256)
             card.run(0.3)
         self.assertLess(card.max_steps, MAX_STEPS)
 
     def test_static_structure(self):
-        # No calls; one backward branch (the bounded init clear loop); the only way out is the
-        # tail jump to 0xb525; no IRAM writes or register-bank use.
+        # No calls, no loops (no backward branch), the only way out is the tail jump to 0xb525,
+        # and EA (bit 0xAF) is never touched.
         from sim8051 import decode
         org = pg.STOCK_CODE_LEN
         routine, labels = pg.build_routine(org)
@@ -333,7 +402,9 @@ class GenlockTests(unittest.TestCase):
                     outside.append(t)
             a += n
         self.assertEqual(a, org + len(routine))
-        self.assertEqual(back, [labels["init_loop"], pg.B525])
+        self.assertEqual(back, [pg.B525])
+        self.assertNotIn(bytes([0xC2, 0xAF]), routine)
+        self.assertNotIn(bytes([0xD2, 0xAF]), routine)
         self.assertEqual(outside, [pg.B525])
         self.assertFalse(ops & {"LCALL", "ACALL", "RET", "RETI", "JMP"})
         self.assertTrue(routine.endswith(bytes([0x02, pg.B525 >> 8, pg.B525 & 0xFF])))
@@ -341,7 +412,7 @@ class GenlockTests(unittest.TestCase):
     def test_max_path_length(self):
         card, _, _ = self._converges(59.94, step=7, seconds=1.0)
         print(f"\nlongest call: {card.max_steps} instructions", file=sys.stderr)
-        self.assertLess(card.max_steps, 1000)
+        self.assertLess(card.max_steps, 500)
 
 
 @unittest.skipUnless(os.path.exists(pg.BACKUP), "stock backup not present")
@@ -362,6 +433,19 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(img[hook:hook + 3], bytes([0x12, labels["genlock"] >> 8, labels["genlock"] & 0xFF]))
         self.assertEqual(labels["genlock"], pg.STOCK_CODE_LEN)
         self.assertTrue(all(b == 0xFF for b in img[pg.HEADER_LEN + n + 4:]))
+
+    def test_length_image_has_no_hook(self):
+        img, _ = pg.build_genlock(self.stock, hook=False)
+        full, _ = pg.build_genlock(self.stock)
+        n = pg.verify(img)
+        self.assertEqual(n, pg.verify(full))
+        hook = pg.HEADER_LEN + pg.HOOK_ADDR
+        self.assertEqual(img[hook:hook + 3], pg.HOOK_STOCK)
+        # stock code byte-identical; only length, appended routine and checksums differ
+        self.assertEqual(img[pg.HEADER_LEN:pg.HEADER_LEN + pg.STOCK_CODE_LEN],
+                         self.stock[pg.HEADER_LEN:pg.HEADER_LEN + pg.STOCK_CODE_LEN])
+        diff = [i for i in range(len(img)) if img[i] != full[i]]
+        self.assertEqual(diff, [hook + 1, hook + 2] + [i for i in diff if i >= pg.HEADER_LEN + n])
 
     def test_refuses_other_image(self):
         import tempfile

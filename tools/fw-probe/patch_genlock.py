@@ -5,12 +5,15 @@ Python stdlib only. Never talks to the card: it only reads the backup and writes
 Modes:
   timestamp  FW4.1: the backup with only the build timestamp bytes 0x0C-0x0F changed. Those bytes are
              outside both checksums, so the code and both checksums stay identical.
+  length     FW4.1b: the genlock routine appended (new code length, checksums moved) but the hook
+             NOT installed, so only stock code runs; a boot failure here can only be the loader or
+             the checksums.
   genlock    FW4.2: hook at main-loop address 0x5110 (lcall 0xb525 -> lcall GENLOCK) plus the
              genlock routine appended after the stock code (0xf4c7). Disabled by default; enabled
              by writing 0xA5 to XDATA 0x5C00 over HID (volatile).
   listing    print the genlock routine's disassembly and the XDATA state layout.
 
-Usage: python -I patch_genlock.py timestamp|genlock|listing [--backup PATH] [--out PATH]
+Usage: python -I patch_genlock.py timestamp|length|genlock|listing [--backup PATH] [--out PATH]
 
 Image format (see flash_backup.info): 0x30-byte header (3C C3, code length BE at 2..3, build
 timestamp at 0x0C..0x0F), code, then header checksum (BE16) and code checksum (BE16). Header
@@ -35,18 +38,20 @@ HOOK_STOCK = bytes([0x12, 0xB5, 0x25])
 B525 = 0xB525
 
 # ---------------------------------------------------------------- XDATA state (0x5C00-0x5C7F)
-# Verified as plain RAM, unreferenced by the stock code (FW4.0). Power-on content is random, so the
-# routine (re)initializes the block whenever the signature is missing. All 16-bit values big-endian.
+# Verified as plain RAM, unreferenced by the stock code and not aliased (FW4.0). Power-on content is
+# random. The routine never initializes it: the host writes the whole block over HID (host_block())
+# and the 8-byte magic last. Without the magic the routine writes nothing at all.
+# All 16-bit values big-endian.
 S = 0x5C00
-EN = S + 0x00        # 0xA5 = enabled; anything else = disabled
-SIG = S + 0x01       # 'G' 'L'
-VER = S + 0x03       # layout version
+EN = S + 0x00        # 0xA5 = enabled; anything else = disabled (base restored once if we steered)
 TARGET = S + 0x04    # target phase, main-loop passes from input edge to output edge
 DEAD = S + 0x06      # dead band (passes); default 0xFFFF = never steer
 HALF = S + 0x08      # half an input period (passes): errors below are "late", above "early"
 PERIOD = S + 0x0A    # input period (passes), for the phase wrap
 MAXGAP = S + 0x0C    # no input edge for this many passes -> reading ignored; no output edge -> off
 STEP = S + 0x0E      # htotal step (pixels), masked to 0..7
+STROBE_MODE = S + 0x0F  # 1: strobe 0xF620 after a write (only when bit 0 is clear); 0: no strobe,
+                        # the stock watchdog 0x993B re-strobes periodically (as for the stock trim)
 LASTIN = S + 0x10    # last 0xE160 bit 0
 LASTOUT = S + 0x11   # last 0xF1AC value
 INCNT = S + 0x12     # passes since the last input edge (saturates at 0xFFFF)
@@ -62,9 +67,13 @@ NIGN = S + 0x22      # readings ignored (no recent input edge)
 NWR = S + 0x24       # htotal writes
 DECIDE = S + 0x26    # last decision: 0 base, 1 faster (base-step), 2 slower (base+step)
 TMP = S + 0x28       # scratch 16-bit
+PENDING = S + 0x2A   # 1: htotal written, strobe still to do (F620 bit 0 was set)
+MAGIC = S + 0x30     # 'G' 'L' 'K' VERSION, then the four complements (8 bytes)
 LOG = S + 0x40       # 32 x 16-bit phase readings (ring)
 STATE_END = S + 0x80
-VERSION = 1
+VERSION = 2
+MAGIC_BYTES = bytes([ord("G"), ord("L"), ord("K"), VERSION])
+MAGIC_BYTES += bytes(b ^ 0xFF for b in MAGIC_BYTES)
 
 # Hardware / stock variables
 E160 = 0xE160        # bit 0 toggles per HDMI input frame (hardware)
@@ -75,6 +84,7 @@ STREAK_LO, STREAK_HI = 0x1C42, 0x1C45           # Timer 1 trim streak counters
 IN_W, IN_H, IN_RATE = 0x22B8, 0x22BA, 0x22EE    # input record: width, height (BE16), rate*100
 IRAM_FMT, IRAM_FPS = 0x30, 0x32                  # UVC format (2 = YUY2), requested fps
 ACC, B, PSW, DPL, DPH = 0xE0, 0xF0, 0xD0, 0x82, 0x83
+BIT_ET1, BIT_F0 = 0xAB, 0xD5   # IE.3 (Timer 1 interrupt enable), PSW.5 (user flag, saved by push PSW)
 
 # Every XDATA address the routine may write. The simulator enforces this list.
 WRITABLE = set(range(S, STATE_END)) | {HT_LO, HT_HI, STROBE, STREAK_LO, STREAK_HI}
@@ -140,6 +150,9 @@ class Asm:
     def anl_imm(self, v): self.emit(0x54, v & 0xFF)
     def orl_dir(self, d): self.emit(0x45, d)
     def xrl_dir(self, d): self.emit(0x65, d)
+    def mov_c_bit(self, b): self.emit(0xA2, b)
+    def mov_bit_c(self, b): self.emit(0x92, b)
+    def clr_bit(self, b): self.emit(0xC2, b)
     def push(self, d): self.emit(0xC0, d)
     def pop(self, d): self.emit(0xD0, d)
     def ljmp(self, t): self._abs(0x02, t)
@@ -167,7 +180,7 @@ class Asm:
             else:
                 d = t - (self.org + end)
                 if not -128 <= d <= 127:
-                    raise ValueError(f"branch to {label} out of range ({d})")
+                    raise ValueError(f"branch at {self.org + end - 2:#06x} to {label} out of range ({d})")
                 out[off] = d & 0xFF
         return bytes(out)
 
@@ -248,32 +261,28 @@ def build_routine(org):
     a.push(B)
     a.push(PSW)
 
-    # -- (re)initialize the state block when the signature is missing (power-on RAM is random)
-    a.ld(SIG)
-    a.cjne_imm(ord("G"), "init")
-    a.inc_dptr()
-    a.movx_a()
-    a.cjne_imm(ord("L"), "init")
-    a.inc_dptr()
-    a.movx_a()
-    a.cjne_imm(VERSION, "init")
-    a.sjmp("check")
-    a.label("init")
-    a.mov_dptr(S)
-    a.label("init_loop")
-    a.clr_a()
-    a.movx_st()
-    a.inc_dptr()
-    a.mov_a_dir(DPL)
-    a.cjne_imm(STATE_END & 0xFF, "init_loop")   # clears 0x5C00-0x5C7F (EN = 0)
-    a.mov_a_imm(0xFF)                           # dead band 0xFFFF and gap 0xFFFF: inert defaults
-    for addr in (DEAD, DEAD + 1, MAXGAP, MAXGAP + 1):
-        a.st(addr)
-    a.st_imm(STEP, 1)
-    a.st_imm(SIG, ord("G"))
-    a.st_imm(SIG + 1, ord("L"))
-    a.st_imm(VER, VERSION)
+    # -- the host must have written the block: 8-byte magic (power-on RAM is random). Without it,
+    #    leave at once and write nothing.
+    a.mov_dptr(MAGIC)
+    for k, v in enumerate(MAGIC_BYTES):
+        if k:
+            a.inc_dptr()
+        a.movx_a()
+        a.cjne_imm(v, "exit_m")
+    a.sjmp("strobe_pending")
+    a.label("exit_m")
     a.ljmp("exit")
+
+    # -- a strobe left from an earlier pass (0xF620 bit 0 was still set then)
+    a.label("strobe_pending")
+    a.ld(PENDING)
+    a.jz("check")
+    a.ld(STROBE)
+    a.anl_imm(1)
+    a.jnz("check")                              # previous load still not consumed: wait
+    a.st_imm(STROBE, 1)
+    a.clr_a()
+    a.st(PENDING)
 
     # -- conditions: enabled, YUY2 at 60 fps requested, 1920x1080 input at ~60 Hz, sane base
     a.label("check")
@@ -412,7 +421,7 @@ def build_routine(org):
     # -- leaving control: put the base back once
     a.label("off")
     a.ld(ACTIVE)
-    a.jz("exit")
+    a.far("jz", "exit")
     a.clr_a()
     a.movx_st()                                 # ACTIVE = 0
     a.copy16(TMP, BASE)
@@ -424,14 +433,27 @@ def build_routine(org):
     a.ld_b(HT_LO)
     a.ld(TMP + 1)
     a.xrl_dir(B)
-    a.jz("exit")
+    a.far("jz", "exit")
     a.label("write_ht")
     a.copy16(CURH, TMP)
     a.inc16(NWR, saturate=False)
+    a.mov_c_bit(BIT_ET1)                        # keep the Timer 1 trim ISR (also writes 0xF622/23)
+    a.mov_bit_c(BIT_F0)                         # out of the LO/HI pair; F0 is restored by pop PSW
+    a.clr_bit(BIT_ET1)
     a.ld(TMP + 1)
     a.st(HT_LO)
     a.ld(TMP)
     a.st(HT_HI)
+    a.mov_c_bit(BIT_F0)
+    a.mov_bit_c(BIT_ET1)
+    a.ld(STROBE_MODE)
+    a.far("jz", "exit")
+    a.ld(STROBE)
+    a.anl_imm(1)
+    a.jz("do_strobe")
+    a.st_imm(PENDING, 1)                        # still loading the previous value: next pass
+    a.ljmp("exit")
+    a.label("do_strobe")
     a.st_imm(STROBE, 1)
 
     a.label("exit")
@@ -439,6 +461,24 @@ def build_routine(org):
     a.pop(B)
     a.ljmp(B525)
     return a.assemble(), dict(a.labels)
+
+
+def host_block(target, dead, half, period, maxgap, step, strobe_mode=1, enable=False):
+    """XDATA writes (addr, value) that initialize the state block over HID, in a safe order:
+    break the magic first, write parameters and zeroed state, then the magic (complements first)."""
+    w = [(MAGIC, 0x00)]
+    block = bytearray(STATE_END - S)
+    for addr, v in ((TARGET, target), (DEAD, dead), (HALF, half), (PERIOD, period), (MAXGAP, maxgap)):
+        block[addr - S], block[addr - S + 1] = v >> 8, v & 0xFF
+    block[STEP - S] = step & 7
+    block[STROBE_MODE - S] = strobe_mode
+    block[EN - S] = 0xA5 if enable else 0
+    for i, v in enumerate(block):
+        if not MAGIC <= S + i < MAGIC + 8:
+            w.append((S + i, v))
+    order = list(range(4, 8)) + list(range(1, 4)) + [0]
+    w += [(MAGIC + k, MAGIC_BYTES[k]) for k in order]
+    return w
 
 
 # ---------------------------------------------------------------- image handling
@@ -483,14 +523,17 @@ def build_timestamp(stock):
     return bytes(img)
 
 
-def build_genlock(stock):
+def build_genlock(stock, hook=True):
+    """FW4.2 image (hook=True) or FW4.1b (hook=False: routine appended, new code length and moved
+    checksums, but the stock code never jumps to it)."""
     org = STOCK_CODE_LEN
     routine, labels = build_routine(org)
     code = bytearray(stock[HEADER_LEN:HEADER_LEN + STOCK_CODE_LEN])
     if code[HOOK_ADDR:HOOK_ADDR + 3] != HOOK_STOCK:
         raise SystemExit("hook site does not hold lcall 0xb525")
     entry = labels["genlock"]
-    code[HOOK_ADDR:HOOK_ADDR + 3] = bytes([0x12, entry >> 8, entry & 0xFF])
+    if hook:
+        code[HOOK_ADDR:HOOK_ADDR + 3] = bytes([0x12, entry >> 8, entry & 0xFF])
     code += routine
     code_len = len(code)
     if code_len > MAX_CODE_LEN:
@@ -522,7 +565,7 @@ def write_out(path, img):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("mode", choices=["timestamp", "genlock", "listing"])
+    ap.add_argument("mode", choices=["timestamp", "length", "genlock", "listing"])
     ap.add_argument("--backup", default=BACKUP)
     ap.add_argument("--out")
     a = ap.parse_args()
@@ -544,9 +587,13 @@ def main():
     if a.mode == "timestamp":
         img = build_timestamp(stock)
         out = a.out or os.path.join(REPO, "fw-backup", "ms2131_fw41_timestamp.bin")
+    elif a.mode == "length":
+        img, labels = build_genlock(stock, hook=False)
+        out = a.out or os.path.join(REPO, "fw-backup", f"ms2131_fw41b_length_v{VERSION}.bin")
+        print(f"routine appended at {labels['genlock']:#06x} (not called), code length {verify(img):#x}")
     else:
         img, labels = build_genlock(stock)
-        out = a.out or os.path.join(REPO, "fw-backup", "ms2131_fw42_genlock_v1.bin")
+        out = a.out or os.path.join(REPO, "fw-backup", f"ms2131_fw42_genlock_v{VERSION}.bin")
         print(f"genlock entry {labels['genlock']:#06x}, code length {verify(img):#x}")
     write_out(out, img)
 

@@ -40,7 +40,8 @@ hid.HidD_SetFeature.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wt.ULONG]
 hid.HidD_GetFeature.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wt.ULONG]
 
 
-def find_path():
+def find_path(matches=("vid_345f&pid_2131&mi_04",)):
+    """First HID interface path that contains one of the (lower-case) match strings."""
     g = GUID()
     hid.HidD_GetHidGuid(ctypes.byref(g))
     hset = setupapi.SetupDiGetClassDevsW(ctypes.byref(g), None, None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE)
@@ -59,7 +60,7 @@ def find_path():
             if not setupapi.SetupDiGetDeviceInterfaceDetailW(hset, ctypes.byref(d), buf, need, None, None):
                 continue
             path = ctypes.wstring_at(ctypes.addressof(buf) + 4)
-            if "vid_345f&pid_2131&mi_04" in path.lower():
+            if any(m in path.lower() for m in matches):
                 return path
     finally:
         setupapi.SetupDiDestroyDeviceInfoList(hset)

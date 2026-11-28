@@ -9,6 +9,10 @@ Commands:
   status  [--seconds N]                    read-only log, once per second
   ramcheck [--seconds N]                   FW4.0: test pattern at XDATA 0x5C00-0x5C7F, read back now
                                            and after N s (default 30); refuses while a stream runs
+  aliascheck --phase write|verify --state FILE
+                                           FW4.0 review: write a pattern at 0x5C00-0x5C7F and check the
+                                           possible alias windows (0x0C00/1C00/3C00/7C00/DC00 +0x7F);
+                                           verify after captures run in between (no HID during them)
   drift   --vtotal V --seconds N [--delay D]
           waits D s, sets vtotal V for N s while holding the trim counters at 0, then restores
   restore --vtotal V                       write vtotal V + strobe (manual recovery)
@@ -107,9 +111,50 @@ def ramcheck(c, seconds):
     return now == pattern and not bad
 
 
+ALIAS_WINDOWS = (0x0C00, 0x1C00, 0x3C00, 0x7C00, 0xDC00)
+
+
+def aliascheck(c, phase, state_path):
+    import json
+    addrs = list(RAMCHECK_WRITES)
+    if output_running(c):
+        raise SystemExit("output frames are running (0xF1AC moves): stop the capture first")
+    if phase == "write":
+        old = c.read_block(0x5C00, 0x80)
+        win0 = {w: c.read_block(w, 0x80) for w in ALIAS_WINDOWS}
+        log(f"0x5C00 now: {old.hex()}")
+        for w, b in win0.items():
+            log(f"{w:#06x} before: {b.hex()}  equal to 0x5C00: {b == old}")
+        pattern = bytes(old[i] ^ (((i * 53 + 0x3C) & 0xFF) or 0x81) for i in range(0x80))
+        for a, v in zip(addrs, pattern):
+            c.write_x(a, v, ramcheck=True)
+        now = c.read_block(0x5C00, 0x80)
+        log(f"pattern readback: {'OK' if now == pattern else 'MISMATCH ' + now.hex()}")
+        ok = now == pattern
+        for w in ALIAS_WINDOWS:
+            b = c.read_block(w, 0x80)
+            changed = [i for i in range(0x80) if b[i] != win0[w][i]]
+            follows = [i for i in changed if b[i] == pattern[i]]
+            log(f"{w:#06x} after: {len(changed)} bytes changed, {len(follows)} of them equal the pattern"
+                + (f" at +{','.join(hex(i) for i in follows)}" if follows else ""))
+            ok &= len(follows) == 0
+        json.dump({"pattern": pattern.hex(), "windows": {hex(w): c.read_block(w, 0x80).hex() for w in ALIAS_WINDOWS}},
+                  open(state_path, "w"))
+        return ok
+    st = json.load(open(state_path))
+    pattern = bytes.fromhex(st["pattern"])
+    now = c.read_block(0x5C00, 0x80)
+    bad = [f"{0x5C00 + i:#06x}" for i in range(0x80) if now[i] != pattern[i]]
+    log(f"0x5C00 vs pattern: {'OK, unchanged' if not bad else 'CHANGED at ' + ' '.join(bad) + ' now ' + now.hex()}")
+    log(f"htotal={c.u16(0xF622)} restarts(IRAM 0x48)={c.read_x(0x48)}")
+    return not bad
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["status", "drift", "restore", "ramcheck"])
+    ap.add_argument("cmd", choices=["status", "drift", "restore", "ramcheck", "aliascheck"])
+    ap.add_argument("--phase", choices=["write", "verify"])
+    ap.add_argument("--state")
     ap.add_argument("--seconds", type=float, default=None, help="default 10 (ramcheck: 30)")
     ap.add_argument("--delay", type=float, default=0)
     ap.add_argument("--vtotal", type=int)
@@ -126,6 +171,11 @@ def main():
                 log(c.snapshot())
                 time.sleep(1)
             return
+
+        if a.cmd == "aliascheck":
+            if not (a.phase and a.state):
+                raise SystemExit("--phase and --state required")
+            raise SystemExit(0 if aliascheck(c, a.phase, a.state) else 1)
 
         if a.cmd == "ramcheck":
             ok = ramcheck(c, a.seconds)
