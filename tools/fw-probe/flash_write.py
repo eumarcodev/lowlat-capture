@@ -80,6 +80,7 @@ KNOWN_IMAGES = {
     "6d0eeab4c923c56d5b55746d897239ac89ba57f420afe7384b03ce180089f24a": "FW4.1 timestamp only",
     "c298e58efeeb3a090150bbefe3892adc42bfa4c979315025e4c57c62e5cade77": "FW4.1b routine appended, no hook",
     "8ed74fc3c0dddc84d37cc575cd5b20526733a5e720ef5a6b1c3a24f08b5d9ca5": "FW4.2 genlock v2, disabled",
+    "61fda44abd4854da8f2885c2eaa39e9cdd9633b424c94861e673164db6534b54": "FW4.4 genlock on by default",
 }
 
 DO_NOT_UNPLUG = ("DO NOT UNPLUG OR RE-PLUG THE CARD. The flash may not hold a valid image. While "

@@ -9,11 +9,13 @@ HID traffic slows the card's output, so read and write only BETWEEN loopback run
 Commands:
   status                      read the block, htotal, the restart counter (IRAM 0x48), the log
   init  --target T --dead D --half H --period P --maxgap G [--step S] [--strobe M] [--enable]
-                              write the whole block (patch_genlock.host_block: magic broken first,
-                              parameters and zeroed state, magic last). Values in main-loop passes.
+                              write the whole block. Values in main-loop passes. With the magic in
+                              place (FW4.4 always): disable, parameters, enable last (host_block_live);
+                              otherwise magic broken first, magic last (host_block).
   measure                     init for measuring only: enabled, dead band 0xFFFF (never steers),
                               so the routine logs phase readings and the input period (INPER)
-  enable | disable            write the enable byte 0x5C00 (0xA5 / 0x00)
+  enable | disable            write the enable byte 0x5C00 (0xA5 / 0x00); on FW4.4 disable lasts
+                              until the next re-plug (then the baked defaults are back)
   target T                    disable, write the 16-bit target, enable again (no torn reads)
 
 Usage: python -I genlock_ctl.py status
@@ -71,18 +73,22 @@ def status(c):
 
 
 def init(c, target, dead, half, period, maxgap, step, strobe, enable):
-    for addr, v in pg.host_block(target, dead, half, period, maxgap, step, strobe, enable):
+    """Magic in place (FW4.4 always, FW4.2 after an init): host_block_live, which never breaks the
+    magic (a FW4.4 routine would re-init with its defaults in the middle). Else: host_block."""
+    magic_ok = bytes(c.read_x(pg.MAGIC + k) for k in range(8)) == pg.MAGIC_BYTES
+    build = pg.host_block_live if magic_ok else pg.host_block
+    for addr, v in build(target, dead, half, period, maxgap, step, strobe, enable):
         c.write_x(addr, v)
 
 
 def main():
-    ap = argparse.ArgumentParser(description="FW4.3 genlock control (see the module doc).")
+    ap = argparse.ArgumentParser(description="FW4.3/FW4.4 genlock control (see the module doc).")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     p = sub.add_parser("init")
     for name in ("target", "dead", "half", "period", "maxgap"):
         p.add_argument(f"--{name}", type=int, required=True)
-    p.add_argument("--step", type=int, default=1)
+    p.add_argument("--step", type=int, default=3)
     p.add_argument("--strobe", type=int, default=0, choices=(0, 1))
     p.add_argument("--enable", action="store_true")
     sub.add_parser("measure")
