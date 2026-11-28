@@ -46,10 +46,30 @@ Conclusion: HID access to PID 2131 over MI_04 works, the register map matches da
 and the root cause from F2 is confirmed in the registers: a 60.00 Hz output against a 59.94 Hz input
 with a double buffer in between.
 
-## What is still open
+## Flash backup
 
-- **Flash backup.** Reading the flash is not purely read-only: it first writes volatile pin-mux
-  registers (`0xF01F`, SFR P2/P3) and leaves some pins in SPI mode until the card is re-plugged. Needs
-  the owner's approval.
-- **Firmware build.** Whether our stock firmware matches danilobreda's build (SHA-256
-  `45a74613…208134`) is only known after the backup.
+Approved by the owner. Tool: [`tools/fw-probe/flash_backup.py`](../../tools/fw-probe/flash_backup.py).
+The only writes it sends are the volatile pin-mux setup (`0xF01F`, SFR P2/P3); it refuses the flash
+erase (`FE`) and write (`F8`) commands. The card was re-plugged afterwards.
+
+| Item | Value |
+|---|---|
+| Size | 65,536 bytes, two identical reads |
+| Header | `3C C3`, code length `0xf4c7` (62,663 bytes), 2,821 bytes free at the end |
+| Checksums | header `2617` ok, code `44fc` ok |
+| Build string | `Apr 09 2025` (file `0x4c`); product string `HD TO USB` |
+| SHA-256 | `22c054b0cd8635267b654287e861d0f5abee19e323b51ef964b28170545eba9b` |
+
+This is **not** the build danilobreda patched (`Jul 22 2026`, code length `0xf86b`, SHA-256
+`45a74613…208134`), so his patch scripts refuse it and his ROM addresses do not apply. The XDATA
+variables and hardware registers read live above do match his notes.
+
+The image is the vendor's firmware with an unknown licence, so it is kept out of git (`/fw-backup/`
+is ignored) with a second copy outside the repository.
+
+## Gotchas
+
+- `0xF007 & 3` stays `3` after the capture app closes. To check that no stream runs, watch the output
+  frame counter `0xF1AC` instead: it stops moving.
+- Python stdlib + ctypes (`hid.dll`, `setupapi.dll`) is enough; no `hidapi` install is needed.
+  Report ID 1, 9-byte feature reports.

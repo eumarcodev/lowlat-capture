@@ -8,3 +8,4 @@ __pycache__/
 *.pyc
 /tools/usb-probe/config_desc.bin
 /build-configure.log
+/fw-backup/
