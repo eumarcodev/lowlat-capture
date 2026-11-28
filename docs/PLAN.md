@@ -184,7 +184,7 @@ Each phase ends in a release on `main` (gitflow, section 7) and has a gate.
 |---|---|---|
 | **F0 Bootstrap** | Repo, licences, gitflow, CI (GitHub Actions, MSVC + CMake), issue templates, move `tools/usb-probe` in | `v0.1.0`: repo public, CI green |
 | **F1 Measurement suite** | `lowlat-probe run`, `capture`, `gen`, `counter`; Media Foundation and DirectShow backends; CSV + JSON; phone-test guide | Done: 3-minute runs reproduce p50 within 0.3 ms. Baseline 33–49 ms, see [evidence/baseline-2026-11-27.md](evidence/baseline-2026-11-27.md). `v0.2.0` |
-| **F2 Tuning matrix (no new capture code)** — loopback part done in `v0.3.0`: no setting changes the 40–42 ms average; 60.000 Hz minimises stutter; see [tuning.md](tuning.md). Phone test done in `v0.4.0` (PushFPS 62 ms windowed, +10 ms with frame generation). PS5 check pending | Measure: source 60.000 vs 59.94 Hz (moves the clock slips); YUY2 vs MJPEG; 1080p vs 4K input; HDR off/on; Frame Server mode on/off; OBS buffering on/off; PushFPS "lowest latency"; port; VRR. Then the PS5 sanity check | `docs/tuning.md` with numbers. Likely the biggest practical win. `v0.3.0` |
+| **F2 Tuning matrix (no new capture code)** — loopback part done in `v0.3.0`: no setting changes the 40–42 ms average; 60.000 Hz minimises stutter; see [tuning.md](tuning.md). Phone test done in `v0.4.0` (PushFPS 62 ms windowed, +10 ms with frame generation). PS5 check: signal confirmed (59.95 fps, HDR off); button-to-photon test skipped by the owner, since the loopback already measures the capture chain. **F2 closed.** | Measure: source 60.000 vs 59.94 Hz (moves the clock slips); YUY2 vs MJPEG; 1080p vs 4K input; HDR off/on; Frame Server mode on/off; OBS buffering on/off; PushFPS "lowest latency"; port; VRR. Then the PS5 sanity check | `docs/tuning.md` with numbers. Likely the biggest practical win. `v0.3.0` |
 | **F3 Raw UVC spike** | UsbDk + raw bulk reader, YUY2 frames with QPC at USB completion and UVC PTS/SCR; same loopback test | Apply the go/no-go rule. If no-go: stop, publish `v1.0.0` with tools + guide |
 | **F4 Outputs** | PushFPS Frame Input sender; OBS plugin; virtual camera; own viewer | Each output measured with the loopback; no output may add > 1 ms p50 over the raw reader. `v0.5.0`… |
 | **F5 Advanced** | Slice (partial-frame) presentation in our viewer; upstream PR to PushFPS for YUY2/NV12 frame input; audio path (UAC1) with lip-sync offset | Measured gain or dropped |
@@ -214,6 +214,14 @@ flash over the vendor HID interface; the MS2130 runs its whole firmware from ext
 
 Go/no-go: stop after FW2 if no plausible timing control is found, and after FW3 if no change beats
 the run-to-run noise (~2.6 ms in mean).
+
+Status 2026-11-28: FW1 done (HID works on PID 2131, flash backed up, build `Apr 09 2025`,
+[evidence](evidence/fw1-research-2026-11-28.md)). FW2 go (no hardware genlock; stock Timer 1 loop
+trims htotal toward the USB rate, never the input; [evidence](evidence/fw2-analysis-2026-11-28.md)).
+FW3 phase sweep go: best phase ~35 ms vs ~41 ms mean, ~5–6 ms possible gain. PC-side phase hold
+(loopback only, htotal knob): mean 38.8 ms, p95 44 ms, 1.7–2.7 slips/min; stable floor ~36.5 ms
+([evidence](evidence/fw3-phase-sweep-2026-11-28.md)). A genlock that helps a console needs FW4:
+step-by-step plan with gates in [fw4-plan.md](fw4-plan.md).
 
 Scope note: the card exposes the same UVC interface as many MS2130/MS2131 sticks, so the tools
 should work for other cheap UVC cards; a "report your card" issue template collects

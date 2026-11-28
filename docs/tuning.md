@@ -48,4 +48,11 @@ Total from HDMI input to photons, relative to drawing natively on the same 165 H
 Of the 62 ms, ~41 ms are the card, USB and driver (fixed, see above) and ~21 ms are PushFPS,
 Windows composition and the wait for the monitor's next refresh.
 
-Still pending: FreeSync/VRR on vs off, OBS, and the final check with the PS5.
+Still pending: FreeSync/VRR on vs off and OBS.
+
+## PS5 check
+
+The PS5 (HDR off, 120 Hz output off, VRR off, RGB range automatic) arrives through the card at a
+steady 59.95 fps. A button-to-photon video was not usable (the press is not visible from the front
+and the click is not audible); the owner chose to skip it, because the capture chain is already
+measured with the loopback and the PS5 is just another HDMI source to the card.

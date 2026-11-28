@@ -1,0 +1,48 @@
+# Roadmap
+
+What comes next, in order. Detailed plans and gates: [PLAN.md](PLAN.md), [fw4-plan.md](fw4-plan.md),
+[notes/end-user-app-feasibility.md](notes/end-user-app-feasibility.md). Status as of 2026-11-28.
+
+Goal: HDMI → photons **20–35 ms** with a cheap MS2131 card (today ~62 ms with PushFPS; the card
+itself ~41 ms).
+
+## Now: the reference card
+
+Everything here runs on the one card we have (see the README, "Reference card").
+
+| Step | What | Status |
+|---|---|---|
+| FW1–FW3 | HID access, flash backup, firmware analysis, phase sweep, PC-side phase hold | Done ([evidence](evidence/)) |
+| FW4.0 | HID path analysis, RAM check, image builder, 8051 simulator, flash writer, two independent reviews | Done |
+| FW4.1 | First flash write, timestamp only | **Done**, boots, verified ([evidence](evidence/fw4-1-write-test-2026-11-28.md)) |
+| FW4.1b | Routine appended, new code length, hook not installed | **Done**, boots, verified ([evidence](evidence/fw4-1b-write-test-2026-11-28.md)) |
+| FW4.2 | Hook installed, genlock disabled by default | **Done**, boots, verified; PS5 check open ([evidence](evidence/fw4-2-write-test-2026-11-28.md)) |
+| FW4.3 | Genlock tuning over HID (volatile) | **Done**: mean 35.98 ms, 0 slips/min (stock 41.6, 6.3) ([evidence](evidence/fw4-3-genlock-tuning-2026-11-28.md)) |
+| FW4.4 | Genlock on by default, full tests (loopback 60/59.94 Hz, PS5, 1 h soak) | Next, needs the owner's approval |
+| FR | Fast output readout (read the frame in ~8 ms, keep 60 fps) | Idea, volatile test after FW4 |
+| SB | Single buffer, readout trailing the write (estimated card delay ~20 ms) | Idea, after the genlock |
+| Docs | README: reference hardware and USB port, troubleshooting section, AI models used | To do |
+
+## Later, only if the project gets traction
+
+The owner will invest in more hardware **only if** two things are true: the project gets real
+interest from the community, and the result on the current card is satisfying in daily use.
+
+Then:
+
+- **More cards for testing:** cards from different sellers on Mercado Livre, Shopee and AliExpress,
+  to see which chips and firmware builds are out there.
+- **An SPI programmer** (CH341A + SOIC-8 clip): a safety net that can recover a card a bad write
+  bricked, and needed to test the ROM recovery mode.
+- **End-user app** for people without hardware knowledge or a paid AI plan
+  ([feasibility](notes/end-user-app-feasibility.md)):
+  - P1 read-only: check the card, measure, back up, report an unsupported build as a GitHub issue
+    (`.github/ISSUE_TEMPLATE/firmware-report.yml`);
+  - P2 writer for the reference build, only after FW4.4, a proven restore and a second card of the
+    same build;
+  - P3 public beta, ideally with the SPI programmer at hand;
+  - P4 more firmware builds, one at a time, from the issue reports.
+- **Other phases of the main plan:** raw UVC capture (F3), outputs such as an own low-latency viewer,
+  an OBS plugin and a PushFPS sender (F4), and a 1.0 release (F6).
+
+Nothing here is a promise: each step depends on measured results and on the owner's time.

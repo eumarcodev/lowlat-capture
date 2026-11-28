@@ -5,6 +5,26 @@ versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `tools/fw-probe/genlock_ctl.py`: controls the FW4.2 genlock routine over HID (volatile; writes
+  only its XDATA state block).
+- FW4.1b, FW4.2 and FW4.3 results on the reference card: both images written and verified, both
+  boot. With the genlock tuned over HID (target 17 passes, step 3), the loopback mean is 35.98 ms
+  with 0 slips in 3 minutes (stock: 41.6 ms, 6.3 slips/min).
+
+### Fixed
+
+- `tools/fw-probe/flash_write.py`: a write cut off mid-page left the firmware's page-write byte
+  counter shifted (the setup report does not clear it), so every later write, the restore
+  included, programmed shifted pages. The writer now realigns the counter on the erased flash
+  before each attempt.
+
+### Changed
+
+- `flash_write.py` writes the header page last and programs the `3C C3` signature only after a full
+  read-back of everything else, so an interrupted write leaves no valid signature.
+
 ## [0.4.0] - 2026-11-27
 
 ### Added

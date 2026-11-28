@@ -1,0 +1,199 @@
+# lowlat-capture
+
+*[English](README.md)*
+
+Ferramentas para **medir e reduzir o atraso de placas de captura HDMI USB (UVC) no Windows**, para
+jogar um console no monitor do PC através da placa de captura. O primeiro alvo são as placas da
+classe MacroSilicon MS2131 (`USB\VID_345F&PID_2131`, aparecem como "USB3 Video"), usadas com OBS
+Studio, Veyra e PushFPS.
+
+## Por que este projeto existe
+
+Uma placa de captura de baixa latência boa custa caro no Brasil, e para muita gente ela está fora
+de alcance. As placas baratas com MS2130/MS2131 são fáceis de achar, mas atrasam a imagem o
+bastante para atrapalhar quem joga por elas. Este projeto mede esse atraso com precisão, explica de
+onde ele vem e procura tirar o máximo dessas placas baratas. Faço isso para mim e para a comunidade
+brasileira, e todo o resultado é aberto.
+
+Nada aqui substitui nem altera drivers do Windows.
+
+> **⚠️ Aviso: use por sua conta e risco.** As ferramentas de firmware (`tools/fw-probe/`) leem e
+> podem **gravar** a memória da placa. O mau uso, uma imagem errada ou uma gravação interrompida pode
+> **inutilizar a placa de vez**. Tudo aqui foi testado em **uma única placa**, a de referência
+> abaixo, com um único build de firmware (`Apr 09 2025`), e em nenhuma outra. Placas com o mesmo
+> chip podem ter outro firmware ou outro hardware. O autor **não se responsabiliza** por nenhum dano,
+> perda da placa ou qualquer outro prejuízo: quem usar estas ferramentas faz isso por conta e risco
+> próprios. O software é fornecido "como está", sem garantia (veja a [licença](LICENSE)). As
+> ferramentas de medição (`lowlat-probe`, `tools/usb-probe`) só leem e não alteram a placa.
+
+## Placa de referência
+
+A placa usada em todos os testes, comprada no Mercado Livre:
+[Placa de Captura 4K USB 3.0 HD 60 fps Full HD 1080p, 8x Tech, preta](https://produto.mercadolivre.com.br/MLB-5724926550-placa-de-captura-4k-usb-30-hd-60-fps-full-hd-1080p-8x-tech-preto-_JM).
+O link é só uma referência: não vendo nada e não tenho relação com o vendedor. Anúncios mudam e o
+mesmo produto pode vir com outro chip, então confira o seu: no Gerenciador de Dispositivos, a placa
+deve aparecer como "USB3 Video" com ID `USB\VID_345F&PID_2131` (MacroSilicon MS2131). Apesar do
+"4K" no anúncio, ela captura no máximo 1080p60 (aceita entrada 4K e reduz).
+
+## O que já descobrimos
+
+Na placa de referência (MS2131, firmware `Apr 09 2025`):
+
+- **33 a 49 ms (média de ~41 ms)** da tela até o aplicativo, qualquer que seja a API (Media
+  Foundation ou DirectShow), o formato (YUY2 ou MJPEG) ou o Frame Server. A própria placa define
+  esse atraso.
+- O motivo: o relógio de saída USB da placa não é travado no relógio da entrada HDMI, e entre os
+  dois existe um buffer duplo. A fase entre eles deriva o tempo todo, o que soma de 0 a 16,7 ms
+  (média de ~8 ms) e causa pequenas travadas.
+- Com o PushFPS, o total da entrada HDMI até a luz na tela fica em ~62 ms.
+- Uma fonte em **60,000 Hz** trava menos que uma em 59,94 Hz (2,7 contra 5,7–14,7 travadas por
+  minuto), com o mesmo atraso médio. Veja [docs/tuning.md](docs/tuning.md).
+
+### 60 Hz contra 59,94 Hz
+
+"60 Hz" existe em dois sabores: 60,000 Hz exatos (comum em PCs) e 59,94 Hz (60 × 1000/1001, herança
+da TV em cores NTSC de 1953, usado por TVs e consoles, como o PS5). A diferença é de um quadro a
+cada ~16,7 segundos. Numa placa cujo relógio de saída não acompanha a entrada, cada vez que os
+relógios se afastam um quadro inteiro ela repete ou descarta um quadro: a imagem dá uma travadinha
+e o atraso pula até 16,7 ms.
+
+### Capturar a 30 fps não ajuda (e piora)
+
+Muita gente captura a 30 fps com essas placas, às vezes para usar geração de quadros e voltar aos
+60. Medimos no loopback (3 minutos por medição, fonte em 60 Hz, placa recém-replugada; os valores
+batem com uma primeira rodada feita antes):
+
+| Captura | Atraso da placa (média) | p5 | p95 |
+|---|---|---|---|
+| 1080p60 YUY2 | 41,6 ms | 33,3 | 49,3 |
+| **1080p30 YUY2** | **60,4 ms** | 52,2 | 66,3 |
+| 1080p30 MJPEG | a placa entrega 60 fps assim mesmo (41,0 ms) | | |
+
+A 30 fps a placa envia cada quadro no ritmo da saída, que passa a levar 33 ms em vez de 16,7: ela fica
+~19 ms mais lenta. A geração de quadros (PushFPS, FSR, NVIDIA) interpola e precisa esperar o próximo
+quadro real, que a 30 fps demora o dobro. Somando tudo, da HDMI até a luz na tela:
+
+| Configuração | Total |
+|---|---|
+| 1080p60, sem geração de quadros | **62 ms** (medido) |
+| 1080p60 + geração 2x (60 → 120) | 72 ms (medido) |
+| 1080p30 + geração 2x (30 → 60) | **~100 ms** (estimado) |
+
+**Recomendação:** capture sempre em **1080p60**, mesmo para jogos que rodam a 30 fps (o próprio
+PushFPS remove os quadros repetidos). A banda da USB e a GPU que sobram a 30 fps não viram menos atraso.
+Detalhes e fontes em [docs/notes/1080p30-framegen.md](docs/notes/1080p30-framegen.md).
+
+## Pesquisa de firmware (em andamento)
+
+O MS2131 tem um núcleo 8051 que configura o caminho de vídeo. A fase FW investiga se um firmware
+modificado consegue **travar a saída na entrada (genlock)**, o que tiraria a deriva de fase e as
+travadas. Até agora (somente leitura, nada foi gravado na placa):
+
+- conseguimos ler a placa pela interface HID de fábrica e fazer backup da flash;
+- o firmware de fábrica ajusta a taxa de saída uma vez por segundo, mas olhando só para a taxa USB
+  pedida, nunca para a entrada HDMI;
+- a placa tem os sinais de quadro de entrada e de saída de que um genlock precisa.
+
+Detalhes em [docs/evidence/fw1-research-2026-11-28.md](docs/evidence/fw1-research-2026-11-28.md) e
+[docs/evidence/fw2-analysis-2026-11-28.md](docs/evidence/fw2-analysis-2026-11-28.md). O plano e as
+regras de cada etapa estão em [docs/PLAN.md](docs/PLAN.md).
+
+> **Atenção:** gravar firmware pode inutilizar a placa. Não grave nada sem um backup verificado, e
+> só use imagens feitas para o build exato do seu firmware. Testado em uma única placa; use por sua
+> conta e risco (veja o aviso no topo).
+
+## O que tem no repositório
+
+| Caminho | O quê |
+|---|---|
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | **Roadmap** (em inglês): os próximos passos e o que depende de o projeto ter adesão |
+| [`docs/PLAN.md`](docs/PLAN.md) | Plano do projeto: achados, método, fases, regras de seguir ou parar |
+| [`docs/measurement.md`](docs/measurement.md) | Como medir o atraso da captura com o `lowlat-probe` |
+| [`docs/tuning.md`](docs/tuning.md) | Quais ajustes importam, com os efeitos medidos |
+| [`docs/evidence/`](docs/evidence/) | O que foi observado no PC de referência |
+| [`tools/usb-probe/`](tools/usb-probe/) | Lê os descritores USB/UVC da placa (somente leitura) |
+| [`tools/fw-probe/`](tools/fw-probe/) | Leitura de registradores e backup da flash do MS2131 pela HID |
+| [`src/probe/`](src/probe/) | `lowlat-probe`: gerador de quadros marcados + analisador da captura |
+
+## Como compilar
+
+Requisitos: Windows 10/11 e Visual Studio 2022 (carga "Desenvolvimento para desktop com C++", que
+inclui CMake e Ninja).
+
+No "Developer PowerShell for VS 2022":
+
+```powershell
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
+```
+
+O executável fica em `build/release/src/probe/lowlat-probe.exe`. Para medir a sua placa, siga
+[docs/measurement.md](docs/measurement.md) (em inglês). O teste básico é ligar uma saída da placa de
+vídeo na entrada HDMI da placa de captura e rodar `lowlat-probe run --output 1`.
+
+## Próximos passos
+
+O roadmap completo está em [docs/ROADMAP.md](docs/ROADMAP.md). Em resumo:
+
+- **Agora:** terminar o genlock no firmware na placa de referência (FW4.1 já gravado e verificado),
+  depois testar a leitura rápida do quadro e o buffer único, com a meta de 20–35 ms da HDMI até a tela.
+- **Depois, só se o projeto tiver adesão** da comunidade **e** o resultado na placa atual for bom no
+  uso do dia a dia: comprar placas de vendedores diferentes (Mercado Livre, Shopee, AliExpress) e um
+  gravador SPI para testar mais chips e firmwares, e fazer um aplicativo simples para quem não tem
+  conhecimento de hardware.
+
+## Contribuir
+
+Relatos de outras placas são muito bem-vindos: a saída do `tools/usb-probe` mais uma medição com o
+`lowlat-probe`. Veja [CONTRIBUTING.md](CONTRIBUTING.md). Issues e pull requests podem ser em
+português.
+
+## Agradecimentos
+
+- **Daniel ([danilobreda](https://github.com/danilobreda))**, pelo projeto
+  [ms2131-1440p-firmware](https://github.com/danilobreda/ms2131-1440p-firmware). As notas dele sobre
+  o MS2131 (mapa de registradores, buffer duplo, protocolo HID e o primeiro genlock em firmware
+  nessa placa) foram a principal referência da pesquisa de firmware deste projeto. Muito obrigado!
+- [Steve Markgraf (steve-m)](https://github.com/steve-m), pelo
+  [ms213x_flash](https://github.com/steve-m/ms213x_flash), o protocolo de leitura e gravação da flash.
+- [BertoldVdb](https://github.com/BertoldVdb), pelo
+  [ms-tools](https://github.com/BertoldVdb/ms-tools), a pesquisa pioneira nos chips MS21xx.
+
+## Referências
+
+O que usamos para entender como o chip funciona:
+
+| Referência | O que tiramos dela |
+|---|---|
+| [danilobreda/ms2131-1440p-firmware](https://github.com/danilobreda/ms2131-1440p-firmware): [README](https://github.com/danilobreda/ms2131-1440p-firmware/blob/main/README.md), [docs/details.md](https://github.com/danilobreda/ms2131-1440p-firmware/blob/main/docs/details.md) e [tools/ms2131_flash.py](https://github.com/danilobreda/ms2131-1440p-firmware/blob/main/tools/ms2131_flash.py) | Caminho do vídeo no chip (pré-escalador → memória de quadros com buffer duplo → escalador de saída → USB), mapa de registradores (temporização de saída `0xF622`/`0xF620`, janelas do buffer `0xF584`–`0xF596`, PLL da DRAM, divisor do pixel clock `0xF006`), sinais de fase `0xE160`/`0xF1AC`, formato da imagem do firmware (cabeçalho `3C C3`, checksums), protocolo HID e o primeiro genlock em firmware num MS2131 |
+| [steve-m/ms213x_flash](https://github.com/steve-m/ms213x_flash) | Protocolo de leitura e gravação da flash SPI pela HID (base da ferramenta do danilobreda e da nossa `flash_backup.py`) |
+| [BertoldVdb/ms-tools](https://github.com/BertoldVdb/ms-tools) | Arquitetura 8051 + ROM + flash externa dos MS21xx, comandos HID de fábrica (`B5`/`B6` XDATA, `C5`/`C6` SFR, `F7` flash), identificação do chip por `0xF800` e configuração dos pinos SPI |
+| [steve-m/ms2130_patcher](https://github.com/steve-m/ms2130_patcher) | Exemplo de patch de registradores de imagem (nitidez, escala) no MS2130 |
+| [Starainrt/ms213x-rename](https://github.com/Starainrt/ms213x-rename) | Confirma que MS2130 e MS2131 compartilham o formato de firmware (EDID embutido) |
+
+O repositório `sandbox-pokhara/ms21xx-firmware-research`, citado no plano original, não existe mais
+(HTTP 404 em 2026-11-28).
+
+## Ferramentas usadas na análise
+
+- **[REA (reverse-engineer-anything)](https://github.com/morluto/rea)**, versão 6.7.0
+  (`rea-agents`): é a camada de engenharia reversa usada pelo agente de IA deste projeto. Com ela
+  diagnosticamos o ambiente (`doctor`), confirmamos que o Ghidra e o JDK estavam prontos e
+  registramos o servidor MCP no Claude Code (`setup`). O carregador de binário cru da REA 6.7.0
+  ainda não aceita 8051, e as ferramentas de firmware dela dependem do Binwalk no Linux. Por isso a
+  desmontagem rodou no mesmo Ghidra que a REA usa, direto em modo headless.
+- **[Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.4**, linguagem
+  `8051:BE:16:default`, com o script
+  [`tools/fw-probe/ghidra/ExportMs213x.java`](tools/fw-probe/ghidra/ExportMs213x.java): desmonta a
+  partir dos vetores de interrupção e exporta o código decompilado e a listagem (943 funções).
+- **Python 3 (só a biblioteca padrão) + `ctypes`** com a API HID do Windows (`hid.dll`,
+  `setupapi.dll`): leitura de registradores e backup da flash, sem instalar pacotes
+  ([`tools/fw-probe/`](tools/fw-probe/)).
+- **[Claude Code](https://claude.com/claude-code)**, o agente de IA que conduziu a pesquisa, a
+  análise e a documentação junto com o autor.
+
+## Licença
+
+MIT, veja [LICENSE](LICENSE). Uma futura pasta de plugin do OBS será GPL-2.0-or-later, porque o OBS
+é GPL, e terá o próprio arquivo de licença.
