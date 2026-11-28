@@ -119,6 +119,11 @@ Loopback na placa de referência (MF YUY2 1080p60, fonte de 60 Hz, da tela até 
 - **Outras entradas:** uma fonte de 59,94 Hz dá o mesmo resultado (média de 36,6–37,1 ms). A entrada
   4K também é travada (36,85 ms). A entrada 720p fica como a de fábrica (o genlock só roda com
   entrada 1080p).
+- **Próximo passo: buffer único.** Com os dois buffers de quadro apontando para a mesma memória e
+  o genlock mantendo o leitor logo atrás do escritor, a média caiu para **20,84 ms (−50 % contra a
+  de fábrica)** num teste volátil de 3 minutos, com a imagem perfeita
+  ([evidência](docs/evidence/fr-sb-tests-2026-11-28.md)). Ainda não está numa imagem de
+  firmware (FW4.5).
 - **Ainda não testado:** um console de verdade (PS5) e o total da HDMI até a luz na tela com o
   FW4.4 (fábrica: ~62 ms com o PushFPS).
 
