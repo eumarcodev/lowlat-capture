@@ -176,3 +176,18 @@ working single-buffer + fast readout) **and** a leaner app/display path (~10–1
 [vfgperf]: https://docs.nvidia.com/maxine/vfx/1.3.0/WindowsVFXSDK/PerformanceReference.html
 [techspot]: https://www.techspot.com/news/106625-nvidia-answer-amd-fluid-motion-frames-works-all.html
 [smooth]: https://download.nvidia.com/XFree86/Linux-x86_64/595.58.03/README/nvpresent.html
+
+## Re-run after a re-plug (2026-11-28 01:41–01:50)
+
+Card re-plugged, no HID access, same loopback, 3-minute runs (`results/2026-11-28_01-4*-run-replug-*`):
+
+| Run | Delivered fps | mean | p5 | p50 | p95 | Real slips |
+|---|---|---|---|---|---|---|
+| YUY2 1080p60 | 59.961 | 41.60 | 33.33 | 41.18 | 49.34 | 19 (6.3/min) |
+| YUY2 1080p30 | 30.005 | 60.35 | 52.18 | 60.76 | 66.28 | 4 (1.3/min) |
+| MJPEG 1080p30 (negotiated) | 59.986 | 40.95 | 35.05 | 39.95 | 48.54 | 10 (3.3/min) |
+
+The 30 fps result is confirmed (+19 ms), and MJPEG at "30 fps" is delivered at 60 fps also on a
+stock card, so that is firmware behaviour, not a state left by HID work. The 62.6 fps / 476 repeats
+of the first `p60-ref` run did not come back; htotal read 2370 shortly after that run, so its cause
+stays unknown (possibly HID traffic from another session during the preceding MJPEG run).

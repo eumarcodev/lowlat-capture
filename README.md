@@ -47,13 +47,14 @@ source set to exactly 60 Hz stutters least. See [docs/tuning.md](docs/tuning.md)
 ## Capturing at 30 fps does not help (it hurts)
 
 Many users capture these cards at 30 fps, sometimes to use frame generation back to 60. Measured in
-the loopback (3-minute runs, 60 Hz source):
+the loopback (3-minute runs, 60 Hz source, freshly re-plugged card; an earlier round gave the same
+values):
 
 | Capture | Card delay (mean) | p5 | p95 |
 |---|---|---|---|
-| 1080p60 YUY2 | ~41 ms | 33 | 48 |
-| **1080p30 YUY2** | **60 ms** | 52 | 67 |
-| 1080p30 MJPEG | the card delivers 60 fps anyway (41.9 ms) | | |
+| 1080p60 YUY2 | 41.6 ms | 33.3 | 49.3 |
+| **1080p30 YUY2** | **60.4 ms** | 52.2 | 66.3 |
+| 1080p30 MJPEG | the card delivers 60 fps anyway (41.0 ms) | | |
 
 At 30 fps the card sends each frame paced over the 33 ms output period instead of 16.7 ms: ~19 ms
 slower. Frame generation (PushFPS, FSR, NVIDIA) interpolates and must wait for the next real frame,

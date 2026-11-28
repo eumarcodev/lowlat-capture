@@ -42,13 +42,14 @@ e o atraso pula até 16,7 ms.
 ### Capturar a 30 fps não ajuda (e piora)
 
 Muita gente captura a 30 fps com essas placas, às vezes para usar geração de quadros e voltar aos
-60. Medimos no loopback (3 minutos por medição, fonte em 60 Hz):
+60. Medimos no loopback (3 minutos por medição, fonte em 60 Hz, placa recém-replugada; os valores
+batem com uma primeira rodada feita antes):
 
 | Captura | Atraso da placa (média) | p5 | p95 |
 |---|---|---|---|
-| 1080p60 YUY2 | ~41 ms | 33 | 48 |
-| **1080p30 YUY2** | **60 ms** | 52 | 67 |
-| 1080p30 MJPEG | a placa entrega 60 fps assim mesmo (41,9 ms) | | |
+| 1080p60 YUY2 | 41,6 ms | 33,3 | 49,3 |
+| **1080p30 YUY2** | **60,4 ms** | 52,2 | 66,3 |
+| 1080p30 MJPEG | a placa entrega 60 fps assim mesmo (41,0 ms) | | |
 
 A 30 fps a placa envia cada quadro no ritmo da saída, que passa a levar 33 ms em vez de 16,7: ela fica
 ~19 ms mais lenta. A geração de quadros (PushFPS, FSR, NVIDIA) interpola e precisa esperar o próximo
