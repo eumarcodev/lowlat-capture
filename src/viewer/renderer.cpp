@@ -352,11 +352,16 @@ bool Renderer::create(const RenderOptions& options, std::string& err)
 
     // Native clock: same 10:3 panel as the generator's, left of the captured clock and on its
     // rows, so a tear line cuts both the same way and tools/phone-reader reads it as "native".
+    // The two panels must not touch: the phone reader finds each clock as its own dark area.
     if (options.clock) {
-        const int dw = std::max(8, vw / 48);
+        const int dw = std::max(8, vw / 64);
         const auto box = stamp::clockBox(options.sourceWidth, options.sourceHeight);
-        const int genMid = m.video.top + int(double(box.top + box.digitWidth) * vh / options.sourceHeight);  // middle of the captured clock
-        const int cl = m.video.left + dw;
+        const double sx = double(vw) / options.sourceWidth;
+        const double sy = double(vh) / options.sourceHeight;
+        const int genMid = m.video.top + int((box.top + box.digitWidth) * sy);                 // middle of the captured clock
+        const int genPanelLeft = m.video.left + int((box.left - box.digitWidth / 2) * sx);   // left edge of its panel
+        const int right = std::max(int(m.video.left) + 10 * dw, genPanelLeft - dw);                 // one digit width of gap
+        const int cl = right - 9 * dw - dw / 2;
         const int ct = genMid - dw;
         m.panel.push_back({cl - dw / 2, ct - dw / 2, cl + 9 * dw + dw / 2, ct + 2 * dw + dw / 2});
     }
