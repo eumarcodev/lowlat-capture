@@ -259,8 +259,9 @@ FSR 4.1 para 4K, "60→30", tela cheia), três configurações em sequência, pe
 - **A versão lançada (eumarcodev/PushFPS 4.5.9.2) medida de novo a partir de uma instalação limpa:** os dois
   alvos 24,3–24,7 ms de p50, PresentMon em Independent Flip a 60 fps em todas as execuções. O alvo de 120 não
   mudou (um limite de 120 nunca é alcançado por 60 quadros por segundo); só o número por segundo dele passou a
-  ler o atraso real. A predefinição de GTA VI faz tudo em um clique e mede 25,3 ms de p50, cerca de 0,9 ms acima
-  da mesma configuração feita à mão, mais provavelmente pelas suas 3 áreas de HUD (não medidas sozinhas).
+  ler o atraso real. A predefinição de GTA VI faz tudo em um clique e mede 25,3 ms de p50. As suas 3 áreas de HUD,
+  medidas sozinhas em pares alternados, custam cerca de 0,5 ms (+0,4 a +0,5 ms de p50 nos 4 pares, trabalho da
+  GPU: continua em Independent Flip).
 - A geração de quadros FSR 3.1 não foi jogada (escolha do dono).
 
 Detalhes (em inglês): [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
@@ -507,6 +508,11 @@ replugar a placa, a conferência visual da imagem e o próprio hardware.
   quadros que descreve depois de um início. Na mesma noite um script também leu um log que o PushFPS tinha
   rotacionado e misturou execuções antigas em quatro resultados; foram descartados e refeitos com o log
   apagado antes de cada execução ([evidência](docs/evidence/pushfps-target-60-vs-120-2026-11-29.md)).
+- **Um custo estimado de duas séries separadas (29 de novembro de 2026):** a IA escreveu que a predefinição de
+  GTA VI custava cerca de 0,9 ms a mais que a mesma configuração feita à mão, "mais provavelmente pelas áreas de
+  HUD", comparando 2 execuções da predefinição com uma série separada. O dono pediu para medir as áreas de HUD
+  sozinhas; em pares alternados elas custam cerca de 0,5 ms, e o resto era variação entre as duas séries
+  ([evidência](docs/evidence/pushfps-target-60-vs-120-2026-11-29.md)).
 
 ## Licença
 
