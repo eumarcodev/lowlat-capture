@@ -323,7 +323,8 @@ upscaling to 4K, "60→30", full screen), three settings in turn, from PushFPS's
   wait about 8 ms longer for that whole second. Fixed in eumarcodev/PushFPS 4.5.9.3 (measured on a local build of the
   same code): with the generator hitching (`lowlat-probe gen --hitch-every 4 --hitch-pair-ms 300`) p95 32.5 → 25.7 ms,
   no change without hitches; on the PS5 the slow frames that are not the hitch frame itself went from hundreds a
-  run to 0–1, mean 28.2–32.6 → 27.3–27.4 ms where the game hitched
+  run to 0–1, mean 28.2–32.6 → 27.3–27.4 ms where the game hitched. In 45 minutes of play on the released
+  4.5.9.3 the pair phase was above 30 ms in 3 % of seconds with about 24 hitches a minute (9 % on 4.5.9 with 16)
   ([evidence](docs/evidence/pushfps-hitch-pair-phase-2026-11-29.md)).
 - FSR 3.1 frame generation was not played (the owner's choice).
 

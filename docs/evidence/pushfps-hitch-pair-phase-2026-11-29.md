@@ -84,9 +84,31 @@ PresentMon: Independent Flip in all 22 runs (57.5–60 fps on the PS5, fewer whe
 - In the two PS5 runs of the new rule with many hitches the fast group sat at 26–28 ms instead of 24–26. Why was not
   measured; it is not seen with the generator.
 
+## The released 4.5.9.3 in 45 minutes of play
+
+The owner played GTA VI on the PS5 for about 45 minutes on the installed 4.5.9.3 (16:46–17:31 UTC) with the
+setting kept (FSR 4 2X, "60→30", Lowest latency) and said he liked the result. Read from PushFPS's own log
+afterwards; this is free play, not an alternated measurement, so the game, the scene and how often it hitched differ
+from session to session:
+
+| Session (installed build, "60→30" on) | Minutes | Hitches PushFPS saw | Pair phase above 30 ms | Pair phase p90 | Generated frames dropped late / no room, a minute |
+|---|---|---|---|---|---|
+| 4.5.9, the night before | 20 | 318 (about 16 a minute) | 9 % of seconds | 27.5 ms | 1.6 / 0.75 |
+| 4.5.9.2, 15:36 | 2 | (in a 7-minute session of 306) | 23–55 % of seconds | 34.5 ms | — |
+| **4.5.9.3** | **45** | **1098 (about 24 a minute)** | **3 % of seconds** | **25.6 ms** | **1.3 / 0.6** |
+
+- Pair phase is the `phaseMs` of the log's `live-anchor` line, once a second: the delay the learned phase gave a
+  pair, the number the fix acts on. It is the one figure read the same way in all three versions (the per-second
+  capture → Present p95 held 40 s of history before 4.5.9.2).
+- In the 4.5.9.3 session the per-second capture → Present p95 (5 s window) had a median of 25.1 ms, a p90 of
+  26.9 ms, and 7 % of seconds above 30 ms. PushFPS logged no error.
+- With more hitches a minute than either earlier session, the phase stayed near its usual value: what the
+  alternated runs above showed, seen once more in play.
+
 ## Not done
 
 - The fix was measured on a local build of the branch; it was released the same day as eumarcodev/PushFPS 4.5.9.3
-  (signature checked, installed on the measuring PC). The released build was not measured again.
+  (signature checked, installed on the measuring PC). The released build was read in play (above), not measured
+  again in alternated runs.
 - How the hitch frame looks on screen with the extra wait (one frame 8 ms later) against the old rule (a second of
   frames 8 ms later) was not judged by eye.
