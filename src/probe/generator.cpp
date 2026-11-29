@@ -385,20 +385,25 @@ void Generator::threadMain(GenOptions o)
         blacks.clear();
         panel.clear();
         digits.clear();
-        if (o.stamps) stamp::layout(frame, bw, bh, whites, blacks);
+        // Content held for o.holdRefreshes refreshes: the stamp, clock and frame number of the first
+        // refresh of the group (frames are counted from 1).
+        const int64_t hold = o.holdRefreshes > 1 ? o.holdRefreshes : 1;
+        const uint32_t content = uint32_t((int64_t(frame) - 1) / hold * hold + 1);
+        const int64_t contentShown = predicted - int64_t(frame - content) * period;
+        if (o.stamps) stamp::layout(content, bw, bh, whites, blacks);
         if (o.clock) {
             const auto box = stamp::clockBox(bw, bh);
             const int dw = box.digitWidth;
             const int left = box.left;
             const int top = box.top;
             panel.push_back({left - dw / 2, top - dw / 2, left + 9 * dw + dw / 2, top + 2 * dw + dw / 2});
-            stamp::layoutDigits(uint64_t(predicted / 10'000) % 10'000'000, 7, left, top, dw, digits);
+            stamp::layoutDigits(uint64_t(contentShown / 10'000) % 10'000'000, 7, left, top, dw, digits);
             // Frame number, smaller, under the clock.
             const int fw = bw / 40;
             const int fleft = (bw - 8 * fw) / 2;
             const int ftop = top + 3 * dw;
             panel.push_back({fleft - fw / 2, ftop - fw / 2, fleft + 8 * fw + fw / 2, ftop + 2 * fw + fw / 2});
-            stamp::layoutDigits(frame % 1'000'000, 6, fleft, ftop, fw, digits);
+            stamp::layoutDigits(content % 1'000'000, 6, fleft, ftop, fw, digits);
         }
 
         ctx->ClearView(rtv.Get(), gray, nullptr, 0);

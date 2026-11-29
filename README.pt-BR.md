@@ -13,7 +13,9 @@ Uma placa de captura de baixa latência boa custa caro no Brasil, e para muita g
 de alcance. As placas baratas com MS2130/MS2131 são fáceis de achar, mas atrasam a imagem o
 bastante para atrapalhar quem joga por elas. Este projeto mede esse atraso com precisão, explica de
 onde ele vem e procura tirar o máximo dessas placas baratas. Faço isso para mim e para a comunidade
-brasileira, e todo o resultado é aberto.
+brasileira, e todo o resultado é aberto. Um motivo pessoal também: jogar GTA VI, que roda a 30 fps no
+PlayStation 5 (aqui, um PS5 modelo base, o primeiro "fat", com leitor de disco), com imagem melhor e
+mais fluidez, usando a geração de quadros e o upscaling do PC.
 
 Nada aqui substitui nem altera drivers do Windows.
 
@@ -90,6 +92,11 @@ pode ser conferida no próprio repositório:
    procedimentos) vai para uma memória do projeto, o
    [ai-memory](https://github.com/akitaonrails/ai-memory), para que qualquer sessão, de qualquer
    agente, continue sem perder contexto.
+11. **Testar o caso real, não só o caso fácil.** As medições reproduzem o uso pretendido do
+   projeto: jogar GTA VI num PlayStation 5 modelo base (o primeiro "fat", com leitor de disco), que
+   roda o jogo a 30 fps num sinal de 60 Hz. Por isso o gerador também simula 30 fps de conteúdo
+   (`lowlat-probe gen --content-fps 30`), e uma configuração só é recomendada depois de medida nesse
+   cenário, não só no teste a 60 fps.
 
 **Divisão do trabalho.**
 
@@ -178,6 +185,34 @@ quadro real, que a 30 fps demora o dobro. Somando tudo, da HDMI até a luz na te
 **Recomendação:** capture sempre em **1080p60**, mesmo para jogos que rodam a 30 fps (o próprio
 PushFPS remove os quadros repetidos). A banda da USB e a GPU que sobram a 30 fps não viram menos atraso.
 Detalhes e fontes em [docs/notes/1080p30-framegen.md](docs/notes/1080p30-framegen.md).
+
+### Geração de quadros para um jogo a 30 fps: GTA VI no PS5, simulado
+
+Um dos motivos deste projeto é jogar **GTA VI**, que roda a 30 fps no PlayStation 5, com imagem melhor e
+movimento mais fluido. O console usado é um **PS5 modelo base, o primeiro "fat", com leitor de disco**.
+Até dar para medir com o jogo, ele é simulado: `lowlat-probe gen --content-fps 30` segura cada quadro por
+duas atualizações do sinal de 60 Hz, como um jogo a 30 fps, e o PushFPS recebe 30 quadros novos por
+segundo no modo "60→30".
+
+PushFPS com geração de quadros 2X (30 → 60), upscaling FSR 4.1 de 1080p para 4K, "Menor latência", tela
+cheia; RX 9070 XT, TV 4K 165 Hz com VRR; cada execução a partir de instalação limpa. Atraso só no PC (a
+placa e a TV vêm por cima):
+
+| Geração de quadros | Jogo a 30 fps (simulação do GTA VI) | Jogo a 60 fps | GPU (30 fps) |
+|---|---|---|---|
+| **FSR 4** | **24,7 ms**, 60 fps regulares | 16,6–16,8 ms, estável | 22 % |
+| FSR 3.1 | 24,6–24,7 ms, 60 fps regulares | 16,0–18,1 ms, numa execução perdeu a maior parte dos quadros gerados | 22 % |
+| AMD FRC | 25,3–25,6 ms, 60 fps regulares | 14,8–19,7 ms, numa execução perdeu a maior parte dos quadros gerados | 13 % |
+
+- Um jogo a 30 fps custa ~8 ms a mais que um a 60 fps: o quadro real espera mais pelo gerado.
+- A 30 fps os três ficam a menos de 1 ms um do outro; a 60 fps o FSR 4 é o mais estável. Ponto de
+  partida recomendado: **geração de quadros FSR 4 com upscaling FSR 4**, a confirmar jogando.
+- Qualquer coisa por cima da imagem em tela cheia (outra janela, uma notificação, a barra de controle) faz
+  o Windows compor: de 0,4 para ~15 ms entre o Present e a tela.
+- A qualidade de imagem ainda não foi comparada: a imagem do gerador não se move, então todo método
+  deforma os carimbos e os dígitos. Um gerador com conteúdo em movimento é o próximo passo.
+
+Detalhes (em inglês): [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md).
 
 ## Firmware modificado: resultados
 

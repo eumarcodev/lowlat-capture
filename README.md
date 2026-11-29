@@ -85,6 +85,11 @@ can be checked in the repository itself:
    started must not burn hours of agent time. What each step taught (numbers, pitfalls, procedures)
    goes into a project memory, [ai-memory](https://github.com/akitaonrails/ai-memory), so any
    session, from any agent, can continue without losing context.
+11. **Test the real use case, not only the easy one.** The measurements reproduce how the
+   project is meant to be used: playing GTA VI on a base PlayStation 5 (the original "fat" model,
+   with the disc drive), which runs the game at 30 fps in a 60 Hz signal. So the generator also
+   simulates 30 fps of content (`lowlat-probe gen --content-fps 30`), and a setting is recommended
+   only after it was measured in that scenario, not only in the 60 fps test.
 
 **Who does what.**
 
@@ -237,6 +242,34 @@ which takes twice as long at 30 fps. HDMI to photons:
 
 Capture at **1080p60**, even for 30 fps games (PushFPS drops the repeated frames). Details and
 sources: [docs/notes/1080p30-framegen.md](docs/notes/1080p30-framegen.md).
+
+## Frame generation for a 30 fps game: GTA VI on the PS5, simulated
+
+One reason for this project is to play **GTA VI**, which runs at 30 fps on the PlayStation 5, with a
+better picture and smoother motion. The console here is a **base PS5, the original "fat" model with the
+disc drive**. Until it can be measured with the game, it is simulated: `lowlat-probe gen
+--content-fps 30` holds every frame for two refreshes of the 60 Hz signal, as a 30 fps game does, and
+PushFPS takes 30 new frames a second with its "60→30" mode.
+
+PushFPS with frame generation 2X (30 → 60), upscaling FSR 4.1 from 1080p to 4K, "Lowest latency", full
+screen; RX 9070 XT, 4K 165 Hz TV with VRR; every run from a clean install. Delay on the PC only (the card
+and the TV come on top):
+
+| Frame generation | 30 fps game (GTA VI simulation) | 60 fps game | GPU (30 fps) |
+|---|---|---|---|
+| **FSR 4** | **24.7 ms**, 60 fps even | 16.6–16.8 ms, steady | 22 % |
+| FSR 3.1 | 24.6–24.7 ms, 60 fps even | 16.0–18.1 ms, one run lost most generated frames | 22 % |
+| AMD FRC | 25.3–25.6 ms, 60 fps even | 14.8–19.7 ms, one run lost most generated frames | 13 % |
+
+- A 30 fps game costs ~8 ms more than a 60 fps one: the real frame waits longer for the generated one.
+- At 30 fps the three are within 1 ms; at 60 fps FSR 4 is the steadiest. Recommended start: **FSR 4 frame
+  generation with FSR 4 upscaling**, confirmed by playing.
+- Anything over the full-screen picture (another window, a notification, the control bar) makes Windows
+  compose it: from 0.4 to ~15 ms between Present and the screen.
+- Picture quality is not compared yet: the generator's picture does not move, so every method garbles
+  its stamps and digits. A generator with moving content is the next step.
+
+Details: [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md).
 
 ## Build
 
