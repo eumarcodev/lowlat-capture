@@ -7,6 +7,10 @@ versions: [SemVer](https://semver.org/).
 
 ### Added
 
+- `docs/evidence/pushfps-window-composition-2026-11-29.md`: step 4 of the PushFPS plan (changed in
+  eumarcodev/PushFPS, #4). While a picture plays in a window, PushFPS's "Lowest latency" hint says the
+  desktop compositor adds up to two refreshes (12 ms at 165 Hz; measured 11.8–12.9 ms composed in a
+  window, 0.85 ms independent flip in full screen, the same before and after the change).
 - `docs/evidence/pushfps-measure-clock-2026-11-29.md`: step 3 of the PushFPS plan (changed in
   eumarcodev/PushFPS). PushFPS draws the phone test's native clock into its own frame, off unless
   switched on; full screen stays in independent flip (0.85 ms) and `read_clocks.py` reads both clocks.
