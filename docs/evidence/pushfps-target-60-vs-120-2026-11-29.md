@@ -133,6 +133,46 @@ The 3 HUD areas cost about 0.5 ms (p50 and p95), in every pair. The generated fr
 GPU work, not a change in how frames reach the screen. The preset's own runs (25.3 ms) sit 0.2 ms above the
 hand-set runs with the areas (24.8–25.1 ms), which is within run-to-run spread.
 
+## The PS5 with GTA VI on the released build
+
+The same morning the PS5 replaced the generator on the card input (GTA VI at 30 fps, 1080p60 YUY2). To give every
+run the same motion, the owner held the right stick over so the camera turned at one speed in one direction,
+standing still. The bench copy of the installed 4.5.9.2 set the hand-set settings above (FSR 4 2X, FSR upscaling
+to 4K, "60→30", Lowest latency) from a fresh data folder each run; runs alternated, 4 of each. Same two
+instruments as above.
+
+| Target | p50 per run | p95 per run | Per-second line | PresentMon |
+|---|---|---|---|---|
+| 60 | 25.7, 25.6, 27.1, 26.7 ms | 34.5–35.4 ms | 34.5–35.4 ms | Independent Flip, 58.9–59.4 fps |
+| 120 | 25.5, 27.6, 27.5, 28.4 ms | 28.0, 35.5, 35.3, 35.4 ms | 26.3–35.4 ms | Independent Flip, 58.9–59.4 fps |
+
+In the real game a target of 60 costs what 120 costs: the p50 ranges overlap (60 is not higher), and so do the
+p95. The per-second line agrees with the per-frame log in every run.
+
+**Not seen with the generator: two groups of real frames, in both targets.** Most real frames take 24–28 ms;
+a second group takes 34–36 ms, about one 10 ms step later. How many fall in the second group changes from run to
+run (19 of about 900 in one run, 212 to 287 in others), which is why the game's p95 is about 35 ms and the
+generator's 25 ms. It is the same for both targets, so it is not the cap. Its cause was not measured: the game
+missing a frame and "60→30" then taking a later sample is a guess, not a finding.
+
+The HUD areas in the game, 4 alternated pairs (target 60, the same settings, without and with the GTA VI preset's
+3 areas, `exclusion=true/3` in every run with them):
+
+| Pair | Without the areas, p50 / p95 | With the 3 areas, p50 / p95 | Difference, p50 / p95 |
+|---|---|---|---|
+| 1 | 27.8 / 35.0 ms | 29.3 / 35.5 ms | +1.5 / +0.5 ms |
+| 2 | 27.5 / 35.0 ms | 28.2 / 36.0 ms | +0.7 / +1.0 ms |
+| 3 | 28.3 / 35.5 ms | 28.2 / 36.1 ms | −0.1 / +0.6 ms |
+| 4 | 27.1 / 35.2 ms | 28.5 / 35.8 ms | +1.4 / +0.6 ms |
+
+In the game the areas cost about 0.5 to 1 ms (p95 +0.5 to +1.0 ms in every pair, p50 −0.1 to +1.5 ms), a little
+more than with the generator's picture (0.5 ms) and with more spread, because the game's own frames vary. The
+PushFPS log's GPU time for a frame (`gpuReady`) is 8.81 ms on average with the areas and 8.15 ms without.
+PresentMon shows Independent Flip at about 59 fps in all 8 runs.
+
+Not comparable with the night before: that PS5 session read a per-second p95 that held 40 s of history, while
+playing normally; these runs read every frame while the camera turns.
+
 ## Mistakes made while measuring
 
 - The PS5 numbers were read as one p95 a second; the figure was the last 40 s (Finding 1).
@@ -148,7 +188,9 @@ hand-set runs with the areas (24.8–25.1 ms), which is within run-to-run spread
 
 ## Not done
 
-- The PS5 with GTA VI on the released build (the generator is on the card input tonight).
+- Whether the GTA VI preset's HUD areas are worth their cost is for the eye: nothing here measures how the HUD
+  looks with and without them, and the areas' edges are estimates from footage made before the game came out.
+- The cause of the second group of real frames in the game (34–36 ms).
 - The phone test (the owner dropped it).
 - The FW4.2 / FW4.4 checks on the PS5 were closed as not needed (the owner, 29 November 2026): they were
   evidence only, and the card is on FW4.5c, the latest, with no firmware change.
