@@ -73,6 +73,13 @@ From PushFPS's own log, per real frame (p95):
 The wait for the next real frame is inherent to interpolation (one source frame, 16.7 ms at
 60 fps). Generated frames were made for 99.8 % of the real ones.
 
+> **Corrected the same evening:** this paragraph does not hold from a clean install. Measured again
+> with the settings at their installed defaults, frame generation with upscaling reaches independent
+> flip in full screen (0.39 ms p50 with tearing, 3.7 ms with the default vsync). The composition
+> measured here came from settings left on the PC, and FSR does not own the swap chain
+> (`swapchainContexts=0`). See [pushfps-clean-install-2026-11-28.md](pushfps-clean-install-2026-11-28.md).
+> The paragraph is kept as it was measured.
+
 **With frame generation on, PushFPS never reaches independent flip, even in full screen and even
 with tearing requested.** The swap chain reports `AllowsTearing 0`, so the tearing flag is dropped.
 The DWM composes every frame, at ~16 ms from `Present` to the screen, against 0.85–4.0 ms in full
@@ -121,6 +128,9 @@ Frame generation with upscaling is the main use, so it comes first:
    composed and refuses tearing (`AllowsTearing 0`), and fix it: flip-model swap chain created
    with `ALLOW_TEARING`, covering the output, with no window on top. Expected: `Present` → screen
    ~16 ms → 1–4 ms with frame generation on. Measured with PresentMon and the phone.
+   *Done the same evening without code changes: from a clean install the path already reaches
+   independent flip. What is left is the composition while a notice covers the picture; see
+   [pushfps-clean-install-2026-11-28.md](pushfps-clean-install-2026-11-28.md).*
 2. **"Lowest latency" presents with tearing in full screen when frame generation is off** (`Present(0, ALLOW_TEARING)`, frame
    latency 1, no wait on the latency object before the source read), and keeps the VRR request.
    Microsoft documents VRR through the tearing flag, so a VRR screen still runs variable refresh

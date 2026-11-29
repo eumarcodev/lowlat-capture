@@ -343,6 +343,11 @@ re-plugging the card, the visual check of the picture, and the hardware itself.
   1.7 times a minute: after a late frame the phase really moves, and far phase readings still
   ended the single buffer. FW4.5c no longer lets phase readings end it, and holds
   ([evidence](docs/evidence/fw4-5-single-buffer-2026-11-28.md)).
+- **PushFPS baseline (28 November 2026):** the AI measured PushFPS with the settings it found on the
+  PC and concluded that frame generation never reaches independent flip. Measured again the same
+  evening from a clean install, it does; the composition came from leftover settings. This is why
+  engineering principle 2 exists. The baseline keeps its numbers with a correction note
+  ([evidence](docs/evidence/pushfps-clean-install-2026-11-28.md)).
 
 ## Licence
 

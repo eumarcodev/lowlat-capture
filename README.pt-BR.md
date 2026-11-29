@@ -392,6 +392,12 @@ replugar a placa, a conferência visual da imagem e o próprio hardware.
   e as leituras de fase distantes ainda encerravam o buffer único. O FW4.5c não deixa mais as
   leituras de fase encerrarem o buffer único, e ele se mantém
   ([evidência](docs/evidence/fw4-5-single-buffer-2026-11-28.md)).
+- **Linha de base do PushFPS (28 de novembro de 2026):** a IA mediu o PushFPS com as configurações
+  que encontrou no PC e concluiu que a geração de quadros nunca chega a independent flip. Medido de
+  novo na mesma noite a partir de uma instalação limpa, chega; a composição vinha de configurações
+  que tinham sobrado. É por isso que existe o princípio de engenharia 2. A linha de base mantém os
+  seus números com uma nota de correção
+  ([evidência](docs/evidence/pushfps-clean-install-2026-11-28.md)).
 
 ## Licença
 
