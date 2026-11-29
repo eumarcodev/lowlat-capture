@@ -143,6 +143,9 @@ Frame generation with upscaling is the main use, so it comes first:
 3. **A measurement clock drawn into PushFPS's own frame** (off by default), so the phone test works
    in full screen without a window on top. It is needed to prove step 1, and is useful upstream for
    anyone who wants to check their own setup.
+   *Built in eumarcodev/PushFPS (not pushed yet), off unless switched on; with it on, full screen stays in
+   independent flip at 0.85 ms and the phone reader reads both clocks; see
+   [pushfps-measure-clock-2026-11-29.md](pushfps-measure-clock-2026-11-29.md).*
 4. **Say in the app that a window adds a refresh** (the desktop compositor): ~11 ms on this PC. A
    hint next to "Lowest latency", in Simplified Chinese through `qsTr` and the i18n catalog, as the
    upstream rules require.
