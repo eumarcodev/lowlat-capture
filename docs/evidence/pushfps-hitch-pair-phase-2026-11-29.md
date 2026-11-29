@@ -2,7 +2,7 @@
 
 Date: 29 November 2026, afternoon (UTC-3). Found in the PS5 runs of the released 4.5.9.2
 ([pushfps-target-60-vs-120-2026-11-29.md](pushfps-target-60-vs-120-2026-11-29.md)), fixed in eumarcodev/PushFPS
-branch `fix/hitch-pair-phase`.
+branch `fix/hitch-pair-phase`, released as 4.5.9.3.
 
 ## What was seen
 
@@ -86,6 +86,7 @@ PresentMon: Independent Flip in all 22 runs (57.5–60 fps on the PS5, fewer whe
 
 ## Not done
 
-- The fix is in a local build only; it is in no release.
+- The fix was measured on a local build of the branch; it was released the same day as eumarcodev/PushFPS 4.5.9.3
+  (signature checked, installed on the measuring PC). The released build was not measured again.
 - How the hitch frame looks on screen with the extra wait (one frame 8 ms later) against the old rule (a second of
   frames 8 ms later) was not judged by eye.
