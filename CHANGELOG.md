@@ -7,6 +7,11 @@ versions: [SemVer](https://semver.org/).
 
 ### Added
 
+- `lowlat-probe gen --hitch-every S [--hitch-pair-ms MS]`: game hitches on demand (one picture a refresh longer,
+  the next a refresh shorter, odd bursts late and even ones early), unit test `hitch_test`.
+- `docs/evidence/pushfps-hitch-pair-phase-2026-11-29.md` and README rows: the second group of real frames on the
+  PS5 (34–36 ms) was game hitches lifting PushFPS's learned pair phase for a second; fixed in eumarcodev/PushFPS
+  and measured with the generator hitching (p95 32.5 → 25.7 ms) and on the PS5.
 - `docs/evidence/pushfps-target-60-vs-120-2026-11-29.md` and README rows: why a target of 60 FPS cost more
   than 120 with FSR 2X and a 30 fps game. A cap equal to the output held each frame to the session's first
   present (real frames 24.9–30.6 ms against 24.8 ms), and PushFPS's per-second capture → Present p95 kept
