@@ -7,6 +7,28 @@ versions: [SemVer](https://semver.org/).
 
 ### Added
 
+- `lowlat-probe gen --motion PX`: a moving scene under the stamps and clock (a sunset city panning PX
+  pixels a second with an object moving over it, the same speed at any `--content-fps`); without it the
+  picture is the grey one as before. `tests/motion_test.cpp`.
+- `docs/evidence/pushfps-fg-quality-motion-2026-11-29.md` and a README table: PushFPS's frame quality
+  test with that scene, FSR 4, FSR 3.1 and AMD FRC at 30 and 60 fps of content and two pan speeds, 36 runs
+  from a clean install. At the gap of a 30 fps game in play FSR 3.1 gains 0.79–0.83 dB over a plain blend,
+  AMD FRC 0.87 to −0.06, FSR 4 0.13–0.34. The recommendation now names FSR 3.1 or FSR 4 frame generation.
+- README: a trademarks section (the project is independent; GTA belongs to Take-Two / Rockstar Games,
+  PlayStation to Sony), and a new entry in the AI's mistakes (two test series running at once).
+- `docs/evidence/pushfps-fg-amd-4k-2026-11-29.md` and a README section: PushFPS frame generation on
+  AMD at 4K 2X with FSR 4.1 upscaling, by method, for 60 fps content and for a simulated 30 fps game
+  (GTA VI on a base PS5). At 30 fps FSR 4 and FSR 3.1 take 24.7 ms on the PC and AMD FRC 25.5 ms, all
+  at an even 60 fps; at 60 fps FSR 4 is the steadiest (16.6 ms). Picture quality not compared yet.
+- README: engineering principle 11, test the real use case (GTA VI at 30 fps on a base PS5), and that
+  goal in the Portuguese README's reasons for the project.
+- `lowlat-probe gen --content-fps N`: each content frame is held for `gen-hz / N` refreshes, as a
+  game at 30 fps in a 60 Hz signal (GTA VI on the PS5); the clock shows when the content first
+  reached the screen.
+- `docs/evidence/pushfps-window-composition-2026-11-29.md`: step 4 of the PushFPS plan (changed in
+  eumarcodev/PushFPS, #4). While a picture plays in a window, PushFPS's "Lowest latency" hint says the
+  desktop compositor adds up to two refreshes (12 ms at 165 Hz; measured 11.8–12.9 ms composed in a
+  window, 0.85 ms independent flip in full screen, the same before and after the change).
 - `docs/evidence/pushfps-measure-clock-2026-11-29.md`: step 3 of the PushFPS plan (changed in
   eumarcodev/PushFPS). PushFPS draws the phone test's native clock into its own frame, off unless
   switched on; full screen stays in independent flip (0.85 ms) and `read_clocks.py` reads both clocks.

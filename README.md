@@ -85,6 +85,11 @@ can be checked in the repository itself:
    started must not burn hours of agent time. What each step taught (numbers, pitfalls, procedures)
    goes into a project memory, [ai-memory](https://github.com/akitaonrails/ai-memory), so any
    session, from any agent, can continue without losing context.
+11. **Test the real use case, not only the easy one.** The measurements reproduce how the
+   project is meant to be used: playing GTA VI on a base PlayStation 5 (the original "fat" model,
+   with the disc drive), which runs the game at 30 fps in a 60 Hz signal. So the generator also
+   simulates 30 fps of content (`lowlat-probe gen --content-fps 30`), and a setting is recommended
+   only after it was measured in that scenario, not only in the 60 fps test.
 
 **Who does what.**
 
@@ -238,6 +243,52 @@ which takes twice as long at 30 fps. HDMI to photons:
 Capture at **1080p60**, even for 30 fps games (PushFPS drops the repeated frames). Details and
 sources: [docs/notes/1080p30-framegen.md](docs/notes/1080p30-framegen.md).
 
+## Frame generation for a 30 fps game: GTA VI on the PS5, simulated
+
+One reason for this project is to play **GTA VI**, which runs at 30 fps on the PlayStation 5, with a
+better picture and smoother motion. The console here is a **base PS5, the original "fat" model with the
+disc drive**. Until it can be measured with the game, it is simulated: `lowlat-probe gen
+--content-fps 30` holds every frame for two refreshes of the 60 Hz signal, as a 30 fps game does, and
+PushFPS takes 30 new frames a second with its "60→30" mode.
+
+PushFPS with frame generation 2X (30 → 60), upscaling FSR 4.1 from 1080p to 4K, "Lowest latency", full
+screen; RX 9070 XT, 4K 165 Hz TV with VRR; every run from a clean install. Delay on the PC only (the card
+and the TV come on top):
+
+| Frame generation | 30 fps game (GTA VI simulation) | 60 fps game | GPU (30 fps) |
+|---|---|---|---|
+| **FSR 4** | **24.7 ms**, 60 fps even | 16.6–16.8 ms, steady | 22 % |
+| FSR 3.1 | 24.6–24.7 ms, 60 fps even | 16.0–18.1 ms, one run lost most generated frames | 22 % |
+| AMD FRC | 25.3–25.6 ms, 60 fps even | 14.8–19.7 ms, one run lost most generated frames | 13 % |
+
+- A 30 fps game costs ~8 ms more than a 60 fps one: the real frame waits longer for the generated one.
+- At 30 fps the three are within 1 ms; at 60 fps FSR 4 is the steadiest. Recommended start: **FSR 4 upscaling
+  with FSR 3.1 or FSR 4 frame generation** (the picture quality test below favours FSR 3.1), confirmed by
+  playing.
+- Anything over the full-screen picture (another window, a notification, the control bar) makes Windows
+  compose it: from 0.4 to ~15 ms between Present and the screen.
+
+**Picture quality.** `lowlat-probe gen --motion PX` draws a moving scene (a sunset city that pans like a
+camera turn, with an object moving over it) under the same stamps and clock, at the same speed in
+pixels a second at 30 or 60 fps. PushFPS's own frame quality test withholds every second real frame and
+compares the generated frame with it; the number is the **gain over a plain blend** of the two real
+frames (higher is better; below 0 the method does worse than blending). The rows below have the gap and
+motion of a **30 fps game in play** (3 runs each, every run from a clean install):
+
+| Frame generation | Moderate camera turn (960 px/s) | Fast camera turn (2880 px/s) |
+|---|---|---|
+| FSR 4 | +0.34 dB | +0.13 dB |
+| **FSR 3.1** | **+0.83 dB** | **+0.79 dB** |
+| AMD FRC | +0.87 dB | −0.06 dB (most bad pixels) |
+
+- On this synthetic scene FSR 3.1 makes the best picture at the same delay as FSR 4, and FSR 4 is the
+  weakest of the three. The scene is not a game (its stamps and clock change every frame), so the test
+  with GTA VI compares **FSR 4 and FSR 3.1** frame generation, both with FSR 4 upscaling.
+- The differences are under 1 dB; at twice the gap every method falls below a blend on the fast turn.
+
+Details: [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
+[docs/evidence/pushfps-fg-quality-motion-2026-11-29.md](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md).
+
 ## Build
 
 Requirements: Windows 10/11, Visual Studio 2022 (Desktop C++ workload, includes CMake and Ninja).
@@ -348,8 +399,24 @@ re-plugging the card, the visual check of the picture, and the hardware itself.
   evening from a clean install, it does; the composition came from leftover settings. This is why
   engineering principle 2 exists. The baseline keeps its numbers with a correction note
   ([evidence](docs/evidence/pushfps-clean-install-2026-11-28.md)).
+- **Two test series at once (29 November 2026):** to restart PushFPS's picture quality series with
+  a new scene, the AI stopped the running series with its background-task tool, which ended only
+  the outer shell: the loop under it went on. Both series then started PushFPS on the same capture
+  card and fought over the same PresentMon session; the owner saw two PushFPS windows and asked for
+  a restart. No numbers from that stretch were kept. The runner now closes any bench copy of PushFPS
+  left open before each run and stops on a `STOP` file instead of being killed
+  ([evidence](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md)).
 
 ## Licence
 
 MIT, see [LICENSE](LICENSE). A future OBS plugin folder will be GPL-2.0-or-later because OBS is GPL;
 it will carry its own licence file.
+
+## Trademarks
+
+This project is fully independent. It is not affiliated with, endorsed or sponsored by Rockstar Games,
+Take-Two Interactive or Sony Interactive Entertainment. Grand Theft Auto, GTA and GTA VI are
+trademarks of Take-Two Interactive Software, Inc. (Rockstar Games); PlayStation and PS5 are trademarks
+of Sony Interactive Entertainment Inc. The names are used only to describe the game and the console
+this project is tested for. No game content is used: the test picture of `lowlat-probe gen --motion`
+is drawn by the program itself.

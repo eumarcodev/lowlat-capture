@@ -1,6 +1,7 @@
 #include "generator.h"
 
 #include "clock.h"
+#include "motion.h"
 #include "stamp.h"
 
 #include <d3d11_1.h>
@@ -346,6 +347,38 @@ void Generator::threadMain(GenOptions o)
         return fail("CreateRenderTargetView failed " + hrText(hr));
     }
 
+    // Moving content (--motion): the scene and the object as textures, copied into the back buffer
+    // every refresh. Without --motion none of this exists and the picture is the grey one.
+    ComPtr<ID3D11Texture2D> sceneTex, objectTex;
+    int objectSize = 0;
+    if (o.motionPixelsPerSecond > 0) {
+        auto upload = [&](const motion::Image& img, ComPtr<ID3D11Texture2D>& tex) {
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width = UINT(img.width);
+            td.Height = UINT(img.height);
+            td.MipLevels = 1;
+            td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_IMMUTABLE;
+            td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            D3D11_SUBRESOURCE_DATA init{img.bgra.data(), UINT(img.width * 4), 0};
+            return device->CreateTexture2D(&td, &init, &tex);
+        };
+        objectSize = std::max(16, bh / 5);
+        hr = upload(motion::makeScene(bw, bh), sceneTex);
+        if (SUCCEEDED(hr)) hr = upload(motion::makeObject(objectSize), objectTex);
+        if (FAILED(hr)) {
+            if (exclusive) swap->SetFullscreenState(FALSE, nullptr);
+            DestroyWindow(hwnd);
+            return fail("creating the motion textures failed " + hrText(hr));
+        }
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), ", motion %.0f px/s", o.motionPixelsPerSecond);
+        modeNote += buf;
+    }
+    const double contentFps = o.refreshHz / double(o.holdRefreshes > 1 ? o.holdRefreshes : 1);
+
     {
         std::lock_guard lock(mutex_);
         mode_ = modeNote;
@@ -385,23 +418,42 @@ void Generator::threadMain(GenOptions o)
         blacks.clear();
         panel.clear();
         digits.clear();
-        if (o.stamps) stamp::layout(frame, bw, bh, whites, blacks);
+        // Content held for o.holdRefreshes refreshes: the stamp, clock and frame number of the first
+        // refresh of the group (frames are counted from 1).
+        const int64_t hold = o.holdRefreshes > 1 ? o.holdRefreshes : 1;
+        const uint32_t content = uint32_t((int64_t(frame) - 1) / hold * hold + 1);
+        const int64_t contentShown = predicted - int64_t(frame - content) * period;
+        if (o.stamps) stamp::layout(content, bw, bh, whites, blacks);
         if (o.clock) {
             const auto box = stamp::clockBox(bw, bh);
             const int dw = box.digitWidth;
             const int left = box.left;
             const int top = box.top;
             panel.push_back({left - dw / 2, top - dw / 2, left + 9 * dw + dw / 2, top + 2 * dw + dw / 2});
-            stamp::layoutDigits(uint64_t(predicted / 10'000) % 10'000'000, 7, left, top, dw, digits);
+            stamp::layoutDigits(uint64_t(contentShown / 10'000) % 10'000'000, 7, left, top, dw, digits);
             // Frame number, smaller, under the clock.
             const int fw = bw / 40;
             const int fleft = (bw - 8 * fw) / 2;
             const int ftop = top + 3 * dw;
             panel.push_back({fleft - fw / 2, ftop - fw / 2, fleft + 8 * fw + fw / 2, ftop + 2 * fw + fw / 2});
-            stamp::layoutDigits(frame % 1'000'000, 6, fleft, ftop, fw, digits);
+            stamp::layoutDigits(content % 1'000'000, 6, fleft, ftop, fw, digits);
         }
 
-        ctx->ClearView(rtv.Get(), gray, nullptr, 0);
+        if (sceneTex) {
+            const auto p = motion::place((content - 1) / uint64_t(hold), contentFps, o.motionPixelsPerSecond, bw, bh,
+                                         objectSize);
+            // The scene from column panOffset to its end at the left, then its start after it.
+            const D3D11_BOX right{UINT(p.panOffset), 0, 0, UINT(bw), UINT(bh), 1};
+            ctx->CopySubresourceRegion(backBuffer.Get(), 0, 0, 0, 0, sceneTex.Get(), 0, &right);
+            if (p.panOffset > 0) {
+                const D3D11_BOX left{0, 0, 0, UINT(p.panOffset), UINT(bh), 1};
+                ctx->CopySubresourceRegion(backBuffer.Get(), 0, UINT(bw - p.panOffset), 0, 0, sceneTex.Get(), 0, &left);
+            }
+            ctx->CopySubresourceRegion(backBuffer.Get(), 0, UINT(p.objectX), UINT(p.objectY), 0, objectTex.Get(), 0,
+                                       nullptr);
+        } else {
+            ctx->ClearView(rtv.Get(), gray, nullptr, 0);
+        }
         if (!panel.empty()) ctx->ClearView(rtv.Get(), black, toD3D(panel), UINT(panel.size()));
         if (!digits.empty()) ctx->ClearView(rtv.Get(), white, toD3D(digits), UINT(digits.size()));
         if (!whites.empty()) ctx->ClearView(rtv.Get(), white, toD3D(whites), UINT(whites.size()));

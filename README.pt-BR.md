@@ -13,7 +13,9 @@ Uma placa de captura de baixa latência boa custa caro no Brasil, e para muita g
 de alcance. As placas baratas com MS2130/MS2131 são fáceis de achar, mas atrasam a imagem o
 bastante para atrapalhar quem joga por elas. Este projeto mede esse atraso com precisão, explica de
 onde ele vem e procura tirar o máximo dessas placas baratas. Faço isso para mim e para a comunidade
-brasileira, e todo o resultado é aberto.
+brasileira, e todo o resultado é aberto. Um motivo pessoal também: jogar GTA VI, que roda a 30 fps no
+PlayStation 5 (aqui, um PS5 modelo base, o primeiro "fat", com leitor de disco), com imagem melhor e
+mais fluidez, usando a geração de quadros e o upscaling do PC.
 
 Nada aqui substitui nem altera drivers do Windows.
 
@@ -90,6 +92,11 @@ pode ser conferida no próprio repositório:
    procedimentos) vai para uma memória do projeto, o
    [ai-memory](https://github.com/akitaonrails/ai-memory), para que qualquer sessão, de qualquer
    agente, continue sem perder contexto.
+11. **Testar o caso real, não só o caso fácil.** As medições reproduzem o uso pretendido do
+   projeto: jogar GTA VI num PlayStation 5 modelo base (o primeiro "fat", com leitor de disco), que
+   roda o jogo a 30 fps num sinal de 60 Hz. Por isso o gerador também simula 30 fps de conteúdo
+   (`lowlat-probe gen --content-fps 30`), e uma configuração só é recomendada depois de medida nesse
+   cenário, não só no teste a 60 fps.
 
 **Divisão do trabalho.**
 
@@ -178,6 +185,54 @@ quadro real, que a 30 fps demora o dobro. Somando tudo, da HDMI até a luz na te
 **Recomendação:** capture sempre em **1080p60**, mesmo para jogos que rodam a 30 fps (o próprio
 PushFPS remove os quadros repetidos). A banda da USB e a GPU que sobram a 30 fps não viram menos atraso.
 Detalhes e fontes em [docs/notes/1080p30-framegen.md](docs/notes/1080p30-framegen.md).
+
+### Geração de quadros para um jogo a 30 fps: GTA VI no PS5, simulado
+
+Um dos motivos deste projeto é jogar **GTA VI**, que roda a 30 fps no PlayStation 5, com imagem melhor e
+movimento mais fluido. O console usado é um **PS5 modelo base, o primeiro "fat", com leitor de disco**.
+Até dar para medir com o jogo, ele é simulado: `lowlat-probe gen --content-fps 30` segura cada quadro por
+duas atualizações do sinal de 60 Hz, como um jogo a 30 fps, e o PushFPS recebe 30 quadros novos por
+segundo no modo "60→30".
+
+PushFPS com geração de quadros 2X (30 → 60), upscaling FSR 4.1 de 1080p para 4K, "Menor latência", tela
+cheia; RX 9070 XT, TV 4K 165 Hz com VRR; cada execução a partir de instalação limpa. Atraso só no PC (a
+placa e a TV vêm por cima):
+
+| Geração de quadros | Jogo a 30 fps (simulação do GTA VI) | Jogo a 60 fps | GPU (30 fps) |
+|---|---|---|---|
+| **FSR 4** | **24,7 ms**, 60 fps regulares | 16,6–16,8 ms, estável | 22 % |
+| FSR 3.1 | 24,6–24,7 ms, 60 fps regulares | 16,0–18,1 ms, numa execução perdeu a maior parte dos quadros gerados | 22 % |
+| AMD FRC | 25,3–25,6 ms, 60 fps regulares | 14,8–19,7 ms, numa execução perdeu a maior parte dos quadros gerados | 13 % |
+
+- Um jogo a 30 fps custa ~8 ms a mais que um a 60 fps: o quadro real espera mais pelo gerado.
+- A 30 fps os três ficam a menos de 1 ms um do outro; a 60 fps o FSR 4 é o mais estável. Ponto de
+  partida recomendado: **upscaling FSR 4 com geração de quadros FSR 3.1 ou FSR 4** (o teste de qualidade
+  de imagem abaixo favorece o FSR 3.1), a confirmar jogando.
+- Qualquer coisa por cima da imagem em tela cheia (outra janela, uma notificação, a barra de controle) faz
+  o Windows compor: de 0,4 para ~15 ms entre o Present e a tela.
+
+**Qualidade de imagem.** O `lowlat-probe gen --motion PX` desenha uma cena em movimento (uma cidade ao pôr
+do sol que desliza como um giro de câmera, com um objeto se movendo por cima) sob os mesmos carimbos e
+relógio, na mesma velocidade em pixels por segundo a 30 ou a 60 fps. O próprio teste de qualidade de
+quadro do PushFPS retém um de cada dois quadros reais e compara o quadro gerado com ele; o número é o
+**ganho sobre uma mistura simples** dos dois quadros reais (maior é melhor; abaixo de 0 o método é pior
+que misturar). As linhas abaixo têm o intervalo e o movimento de um **jogo a 30 fps jogando** (3 execuções
+cada, todas a partir de instalação limpa):
+
+| Geração de quadros | Giro de câmera moderado (960 px/s) | Giro de câmera rápido (2880 px/s) |
+|---|---|---|
+| FSR 4 | +0,34 dB | +0,13 dB |
+| **FSR 3.1** | **+0,83 dB** | **+0,79 dB** |
+| AMD FRC | +0,87 dB | −0,06 dB (mais pixels ruins) |
+
+- Nessa cena sintética o FSR 3.1 faz a melhor imagem com o mesmo atraso do FSR 4, e o FSR 4 é o mais fraco
+  dos três. A cena não é um jogo (os carimbos e o relógio mudam a cada quadro), então o teste com o GTA VI
+  compara a geração de quadros **FSR 4 e FSR 3.1**, as duas com upscaling FSR 4.
+- As diferenças ficam abaixo de 1 dB; com o dobro do intervalo, todo método fica abaixo da mistura no giro
+  rápido.
+
+Detalhes (em inglês): [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
+[docs/evidence/pushfps-fg-quality-motion-2026-11-29.md](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md).
 
 ## Firmware modificado: resultados
 
@@ -398,8 +453,25 @@ replugar a placa, a conferência visual da imagem e o próprio hardware.
   que tinham sobrado. É por isso que existe o princípio de engenharia 2. A linha de base mantém os
   seus números com uma nota de correção
   ([evidência](docs/evidence/pushfps-clean-install-2026-11-28.md)).
+- **Duas séries de testes ao mesmo tempo (29 de novembro de 2026):** para reiniciar a série de
+  qualidade de imagem do PushFPS com uma cena nova, a IA parou a série em andamento com a ferramenta
+  de tarefas em segundo plano, que encerrou só o shell de fora: o laço por baixo continuou. As duas
+  séries passaram a abrir o PushFPS na mesma placa de captura e a disputar a mesma sessão do
+  PresentMon; o dono viu duas janelas do PushFPS e pediu para reiniciar. Nenhum número desse trecho
+  foi aproveitado. O executor agora fecha qualquer cópia do PushFPS do banco que tenha ficado aberta
+  antes de cada execução e para com um arquivo `STOP` em vez de ser encerrado à força
+  ([evidência](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md)).
 
 ## Licença
 
 MIT, veja [LICENSE](LICENSE). Uma futura pasta de plugin do OBS será GPL-2.0-or-later, porque o OBS
 é GPL, e terá o próprio arquivo de licença.
+
+## Marcas registradas
+
+Este projeto é totalmente independente. Ele não tem ligação com a Rockstar Games, a Take-Two
+Interactive ou a Sony Interactive Entertainment, nem é endossado ou patrocinado por elas. Grand Theft
+Auto, GTA e GTA VI são marcas registradas da Take-Two Interactive Software, Inc. (Rockstar Games);
+PlayStation e PS5 são marcas registradas da Sony Interactive Entertainment Inc. Os nomes são usados só
+para descrever o jogo e o console para os quais o projeto é testado. Nenhum conteúdo do jogo é usado: a
+imagem de teste do `lowlat-probe gen --motion` é desenhada pelo próprio programa.

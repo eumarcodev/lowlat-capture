@@ -149,6 +149,10 @@ Frame generation with upscaling is the main use, so it comes first:
 4. **Say in the app that a window adds a refresh** (the desktop compositor): ~11 ms on this PC. A
    hint next to "Lowest latency", in Simplified Chinese through `qsTr` and the i18n catalog, as the
    upstream rules require.
+   *Done in eumarcodev/PushFPS ([#4](https://github.com/eumarcodev/PushFPS/pull/4)): in a window the
+   hint says each frame waits up to two more refreshes (12 ms at 165 Hz; measured 11.8–12.9 ms in a
+   window against 0.85 ms full screen); see
+   [pushfps-window-composition-2026-11-29.md](pushfps-window-composition-2026-11-29.md).*
 5. **Capture backend:** no change now. Recheck the DirectShow p95 and slips with longer A/B/B/A runs.
 6. **Frame Input API version 2 with YUY2/NV12** (from [PLAN](../PLAN.md)), after the steps above.
 
