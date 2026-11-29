@@ -241,13 +241,26 @@ FSR 4.1 para 4K, "60→30", tela cheia), três configurações em sequência, pe
 | **FPS do jogo 30, alvo 120, Menor latência ligado** | **25,7 ms** | **0,49 / 0,85 ms** | **54** |
 
 - A última é a que ficou: a mais baixa e a mais estável, igual ao jogo a 30 fps simulado (24,7 ms), e o dono
-  achou melhor jogando e gostou da imagem. O alvo de exatamente 60 pareceu e mediu pior; o porquê não foi
-  medido. O FSR continua parando em 2X, então o alvo 120 dá 60 quadros por segundo.
+  achou melhor jogando e gostou da imagem. O alvo de exatamente 60 pareceu e mediu pior. O FSR continua
+  parando em 2X, então o alvo 120 dá 60 quadros por segundo.
+- **Por que o alvo 60 custava mais (medido depois, com o gerador).** Duas causas no PushFPS, as duas
+  corrigidas no eumarcodev/PushFPS (pull request #6): um limite de 60 sobre quadros que já são 60 prendia
+  cada quadro à fase do primeiro Present da sessão (de 0 a 16,7 ms, um valor diferente em cada sessão:
+  quadros reais de 24,9 a 30,6 ms contra 24,8 ms com 120), e o número por segundo de onde saem estas medidas
+  guardava 40 s de histórico, incluindo os segundos do início (marcava 33,7 a 42,6 ms enquanto os quadros
+  levavam 25 a 31). Com a correção os dois alvos levam 24,3 a 24,6 ms e o número bate. A predefinição de GTA VI
+  agora faz toda essa configuração em um clique (pull request #7).
+
+| Alvo (jogo a 30 fps, FSR 4 2X) | Quadros reais, p50 por execução, antes | Depois da correção |
+|---|---|---|
+| 120 | 24,7–24,9 ms | 24,3–24,4 ms |
+| 60 | 24,9, 26,0, 27,1, 30,6 ms | 24,4–24,6 ms |
 - A geração de quadros FSR 3.1 não foi jogada (escolha do dono).
 
 Detalhes (em inglês): [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
 [docs/evidence/pushfps-fg-quality-motion-2026-11-29.md](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md),
-[docs/evidence/pushfps-ps5-gta6-2026-11-29.md](docs/evidence/pushfps-ps5-gta6-2026-11-29.md).
+[docs/evidence/pushfps-ps5-gta6-2026-11-29.md](docs/evidence/pushfps-ps5-gta6-2026-11-29.md),
+[docs/evidence/pushfps-target-60-vs-120-2026-11-29.md](docs/evidence/pushfps-target-60-vs-120-2026-11-29.md).
 
 ## Firmware modificado: resultados
 
@@ -482,6 +495,12 @@ replugar a placa, a conferência visual da imagem e o próprio hardware.
   em vez de 33,3 → 35,3), e culpou o alvo de 60 FPS com base num campo `[pacing] requested=` que na
   verdade é a fila de baixa latência. Ela corrigiu as duas coisas ao medir a configuração seguinte
   ([evidência](docs/evidence/pushfps-ps5-gta6-2026-11-29.md)).
+- **Um número por segundo que não era por segundo (29 de novembro de 2026):** a comparação dos alvos 60 e
+  120 no PS5 foi lida do `callbackToPresentReturnP95Ms` do PushFPS, que a IA tomou como um p95 por segundo;
+  era o p95 dos últimos 40 s. Medindo a causa com o log por quadro, o número ficava de 8 a 15 ms acima dos
+  quadros que descreve depois de um início. Na mesma noite um script também leu um log que o PushFPS tinha
+  rotacionado e misturou execuções antigas em quatro resultados; foram descartados e refeitos com o log
+  apagado antes de cada execução ([evidência](docs/evidence/pushfps-target-60-vs-120-2026-11-29.md)).
 
 ## Licença
 

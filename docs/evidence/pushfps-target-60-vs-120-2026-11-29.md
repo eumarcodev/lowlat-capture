@@ -1,0 +1,100 @@
+# PushFPS: why a target of 60 FPS cost more than 120 with FSR 2X and a 30 fps game
+
+Date: 29 November 2026, night (UTC-3), measured while the owner slept (he allowed overnight series on bench
+copies). Step 2 of the PushFPS plan after the PS5 session, changed in eumarcodev/PushFPS.
+
+## The question
+
+On the PS5 with GTA VI ([pushfps-ps5-gta6-2026-11-29.md](pushfps-ps5-gta6-2026-11-29.md)) game fps 30 with
+a target of 60 read 35.3 ms capture → Present and felt worse; the same with a target of 120 read 25.7 ms.
+FSR stops at 2X, so both show 60 frames a second.
+
+## Setup
+
+- Reference card on FW4.5c (read back that night: genlock on, target 30, single buffer, 0 restarts), fed by
+  `lowlat-probe gen --output 1 --windowed --content-fps 30 --motion 960` (a 30 fps moving picture in a 60 Hz
+  signal), 1080p60 YUY2.
+- AMD Radeon RX 9070 XT, Samsung QN90F 4K 165 Hz (VRR on, Windows' dynamic refresh rate off).
+- PushFPS: a bench copy of the installed eumarcodev/PushFPS build `4.5.9-fork.351532f8`, the QML harness only
+  added (principle 2: a fresh `--data-dir` each run = install defaults). Changed per run, through PushFPS's
+  own functions: FSR 4 frame generation 2X, FSR upscaling to 4K, "60→30", the quick setup's target
+  (`applyTarget("60")` or `"120"`), then the quick setup's Lowest latency (full screen, short queue).
+- Runs alternate 60 / 120, PresentMon 25 s each, PushFPS's per-frame log on
+  (`VEYRA_VERBOSE_FRAME_LOGS=1`, `capture-present-sample`: Present end minus the frame's arrival), the first
+  12 s of each run left out.
+
+## Finding 1: the figure the PS5 comparison used holds 40 s of history
+
+`callbackToPresentReturnP95Ms` in the `capture-timing` line is printed every second but was the p95 of the
+last 1200 pairs (about 40 s at 30 pairs a second), with no time limit. For the first seconds after a start
+or a settings change a pair still waits the legacy delay (about 40 ms at 30 fps) before the learned phase
+brings it to about 25 ms; those seconds stayed in the "per-second" p95 for 40 s.
+
+| Runs (8, both targets) | Per-second line (median) | Real frames after 12 s, p95 (per-frame log) |
+|---|---|---|
+| Before the fix | 33.7–42.6 ms | 25.3–31.1 ms |
+
+Two sessions with identical settings differed by up to 10 ms on the line alone.
+
+## Finding 2: a cap equal to the output rate held every frame to a fixed phase
+
+With a target of 60 the quick setup sets a fixed output cap of 60 FPS. The cap runs on an absolute grid
+whose phase is the session's first present. 30 fps × 2X is already 60, so the cap limits nothing, but each
+frame still waited for the grid's next slot: between 0 and 16.7 ms past its media time, a different amount
+each session, and a frame was sometimes dropped as over the cap. With a target of 120 the cap is never
+reached and frames keep their media time.
+
+Real frames, arrival → Present end, after the first 12 s (4 runs each, before the fix):
+
+| Target | p50 per run | p95 per run | Dropped by the cap (25 s) |
+|---|---|---|---|
+| 120 | 24.7, 24.8, 24.8, 24.9 ms | 25.5–25.8 ms | 0 |
+| 60 | 24.9, 26.0, 27.1, 30.6 ms | 26.1–31.1 ms | 0–1 |
+
+So the cost of a target of 60 is real but varies from session to session (up to +5.8 ms here; up to one
+interval, 16.7 ms, in principle), and on the PS5 it came on top of Finding 1.
+
+## The fix (eumarcodev/PushFPS)
+
+Two commits on eumarcodev/PushFPS pull request #6 (branch `fix/target-60-latency`):
+
+1. The live capture timings look back 5 s (`engine/PushLiveTiming.h`): the per-second line is the recent
+   seconds again.
+2. A cap the frames never pass is no cap (`engine/PushCapBinds.h`): 30 fps × 2X under a 60 cap keeps its
+   media time, the path a target of 120 takes. A cap the frames pass still paces and drops them.
+
+Same setup, a local MSVC build of that branch (`4.5.9-fix.target60`) in a second bench copy, 4 runs each:
+
+| Target | p50 per run | p95 per run | Dropped by the cap (25 s) | Per-second line |
+|---|---|---|---|---|
+| 120, before | 24.7–24.9 ms | 25.5–25.8 ms | 0 | 33.7–37.9 ms |
+| 60, before | 24.9, 26.0, 27.1, 30.6 ms | 26.1–31.1 ms | 0–1 | 33.7–42.6 ms |
+| 120, after | 24.3–24.4 ms | 24.6–25.2 ms | 0 | 24.6–24.9 ms |
+| **60, after** | **24.4–24.6 ms** | **25.0–25.4 ms** | 0–1 | **24.9–25.2 ms** |
+
+A target of 60 now costs what 120 costs (within 0.2 ms), and the per-second line agrees with the per-frame
+log. Unit tests `veyra_push_live_timing_tests` and `veyra_push_cap_binds_tests` (MSVC, 0 failures).
+
+## The GTA VI preset in one click (step 3)
+
+Applied from a clean install with the preset dialog's own `apply()`, the GTA VI preset gave FSR 4 at 2X with a
+60 FPS target but **left duplicate removal off** (`contentRate` 0: frames generated between repeated pictures
+of a 30 fps game), and no upscaling, no "60→30", no Lowest latency. Changed in pull request #7 (stacked on
+#6): a preset that turns frame generation on removes duplicates first; three optional preset fields
+(`halfRate`, `upscale`, `lowestLatency`, kept in share codes) that GTA VI now has. Applied again on the fixed
+build: FSR 4 2X, FSR upscaling to 4K, "60→30", low queue, full screen, 3 HUD areas, capture → Present p95
+25.1 ms: the setting the owner kept after playing, in one click (its target reads 60, which costs the same as
+120 after #6).
+
+## Mistakes made while measuring
+
+- The PS5 numbers were read as one p95 a second; the figure was the last 40 s (Finding 1).
+- A first series with the per-frame log on filled PushFPS's log past 16 MB; the runner then read the rotated
+  log and mixed earlier runs into the four target-120 results (n ≈ 7000 frames where a run has ≈ 770). Those
+  results were thrown away; the runner now deletes the bench copy's log before each run and the series was run
+  again.
+
+## Not done
+
+- The PS5 with GTA VI on the fixed build (the generator is on the card input tonight).
+- The phone test (the owner dropped it).

@@ -297,12 +297,25 @@ upscaling to 4K, "60→30", full screen), three settings in turn, from PushFPS's
 
 - The last is the one kept: the lowest and steadiest, the same as the simulated 30 fps game (24.7 ms), and
   the owner found it better while playing and liked its picture. A target of exactly 60 felt and measured
-  worse; why was not measured. FSR still stops at 2X, so 120 gives 60 frames a second.
+  worse. FSR still stops at 2X, so 120 gives 60 frames a second.
+- **Why the target of 60 cost more (measured afterwards with the generator).** Two causes in PushFPS, both
+  fixed in eumarcodev/PushFPS (pull request #6): a cap of 60 over frames that are already 60 held each frame
+  to the phase of the session's first present (0 to 16.7 ms, a different amount each session: real frames
+  24.9 to 30.6 ms against 24.8 ms with 120), and the per-second figure these numbers come from kept 40 s of
+  history, start-up seconds included (it read 33.7 to 42.6 ms while the frames took 25 to 31). After the fix
+  both targets take 24.3 to 24.6 ms and the figure agrees. The GTA VI preset now sets this whole setting in
+  one click (pull request #7).
+
+| Target (30 fps game, FSR 4 2X) | Real frames, p50 per run, before | After the fix |
+|---|---|---|
+| 120 | 24.7–24.9 ms | 24.3–24.4 ms |
+| 60 | 24.9, 26.0, 27.1, 30.6 ms | 24.4–24.6 ms |
 - FSR 3.1 frame generation was not played (the owner's choice).
 
 Details: [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
 [docs/evidence/pushfps-fg-quality-motion-2026-11-29.md](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md),
-[docs/evidence/pushfps-ps5-gta6-2026-11-29.md](docs/evidence/pushfps-ps5-gta6-2026-11-29.md).
+[docs/evidence/pushfps-ps5-gta6-2026-11-29.md](docs/evidence/pushfps-ps5-gta6-2026-11-29.md),
+[docs/evidence/pushfps-target-60-vs-120-2026-11-29.md](docs/evidence/pushfps-target-60-vs-120-2026-11-29.md).
 
 ## Build
 
@@ -427,6 +440,12 @@ re-plugging the card, the visual check of the picture, and the hardware itself.
   33.3 → 35.3), and blamed the target of 60 FPS on a `[pacing] requested=` field that is in fact the
   low-latency queue. It corrected both when measuring the next setting
   ([evidence](docs/evidence/pushfps-ps5-gta6-2026-11-29.md)).
+- **A per-second figure that was not per second (29 November 2026):** the PS5 comparison of targets 60
+  and 120 was read from PushFPS's `callbackToPresentReturnP95Ms`, which the AI took as one p95 a second; it
+  was the p95 of the last 40 s. Measuring the cause from per-frame logs showed the figure 8 to 15 ms above the
+  frames it describes after a start. Later that night a runner also read a log PushFPS had rotated and mixed
+  old runs into four results; they were thrown away and run again with the log cleared before each run
+  ([evidence](docs/evidence/pushfps-target-60-vs-120-2026-11-29.md)).
 
 ## Licence
 
