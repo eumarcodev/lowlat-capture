@@ -38,7 +38,13 @@ pode ser conferida no próprio repositório:
    não há ganho mensurável, isso é relatado assim. O [CONTRIBUTING](CONTRIBUTING.md) exige
    resultados antes/depois do `lowlat-probe`, e os registros brutos ficam em
    [`docs/evidence/`](docs/evidence/), inclusive as tentativas que falharam (FW4.5 e FW4.5b).
-2. **Mais de um instrumento para o mesmo número.** O loopback mede a placa. O celular a 240 fps mede
+2. **Todo teste começa de uma instalação limpa.** Uma configuração que sobrou de um teste anterior
+   pode fazer um resultado parecer melhor ou pior do que é: um falso positivo. Por isso, antes de
+   cada teste de configurações de um app (o PushFPS incluído), o app volta às configurações que tem
+   logo depois de instalado, só as configurações em teste são alteradas, e só então o teste roda. O
+   que foi alterado fica escrito junto do resultado. Pelo mesmo motivo, o PushFPS foi desinstalado
+   do PC de medição em 28 de novembro de 2026, e cada teste parte de uma instalação nova.
+3. **Mais de um instrumento para o mesmo número.** O loopback mede a placa. O celular a 240 fps mede
    a luz que sai da tela. O `lowlat-view` mede a si mesmo. Um instrumento novo só passa a valer
    depois de conferido contra a referência física.
 
@@ -50,36 +56,36 @@ pode ser conferida no próprio repositório:
    se o vsync e o tearing estavam ligados, e quanto tempo levou do `Present` até a tela. Foi assim
    que os ~25 ms que o PushFPS acrescenta foram separados em partes antes de qualquer mudança de
    código.
-3. **Portões antes de qualquer passo irreversível.** Antes de gravar a flash, nesta ordem:
+4. **Portões antes de qualquer passo irreversível.** Antes de gravar a flash, nesta ordem:
    - backup conferido por SHA-256;
    - experimento volátil no hardware (o buffer único foi provado em RAM antes do FW4.5c);
    - testes num simulador 8051;
    - revisão independente por outro modelo, que recebe só o código e não as conclusões de quem o
      escreveu;
    - e, por fim, a minha aprovação de cada gravação.
-4. **Pronto só com evidência.** Nada é dado como concluído com algo pendente. O que não foi
+5. **Pronto só com evidência.** Nada é dado como concluído com algo pendente. O que não foi
    verificado é dito com essas palavras (por exemplo, "a confirmar com o celular").
-5. **Genérico, não feito para a minha bancada.** As decisões em tempo de execução vêm do que o
+6. **Genérico, não feito para a minha bancada.** As decisões em tempo de execução vêm do que o
    sistema informa (suporte a tearing, saída de vídeo, taxa de atualização), não de valores fixos da
    minha máquina. A placa de referência é um instrumento de medição. O que só foi testado nela está
    escrito como tal, a começar pelo aviso no topo deste README.
-6. **Arquitetura com responsabilidades separadas e orçamento definido.**
+7. **Arquitetura com responsabilidades separadas e orçamento definido.**
    - As ferramentas de medição só leem e nunca alteram a placa.
    - A captura é uma biblioteca compartilhada pelo `lowlat-probe` e pelo `lowlat-view`.
    - Cada saída tem um orçamento de atraso, e o [PLAN](docs/PLAN.md) traz as regras de seguir ou
      parar de cada fase. Uma saída não pode somar mais de 1 ms (p50) à leitura crua da placa; o
      visualizador soma 0,37 ms.
-7. **Processo de time, mesmo num projeto pessoal.**
+8. **Processo de time, mesmo num projeto pessoal.**
    - Git Flow (`develop` e `main`, uma branch por assunto, PRs pequenos) e Conventional Commits com
      DCO.
    - CI verde, C++20 com `/W4 /permissive-` e nenhum aviso.
    - Testes unitários para a lógica que decide resultados (decodificação dos selos e do relógio,
      gravador da flash, patches do firmware).
    - Código e commits em inglês; documentação em português e em inglês.
-8. **Erros à vista.** Os erros da IA e como foram pegos estão listados em
+9. **Erros à vista.** Os erros da IA e como foram pegos estão listados em
    [Modelos de IA usados e os erros que eles cometeram](#modelos-de-ia-usados-e-os-erros-que-eles-cometeram),
    e não apagados do histórico.
-9. **Custo e continuidade.** Cada passo é validado antes de esperar por ele, porque um teste que não
+10. **Custo e continuidade.** Cada passo é validado antes de esperar por ele, porque um teste que não
    começou não pode consumir horas de agente. O aprendizado de cada etapa (números, armadilhas,
    procedimentos) vai para uma memória do projeto, o
    [ai-memory](https://github.com/akitaonrails/ai-memory), para que qualquer sessão, de qualquer
