@@ -111,10 +111,27 @@ frames a second are really shown) was not measured.
 
 The GTA VI preset on the released build, from a clean install, the dialog's own `apply()`, 2 runs: FSR 4
 2X, FSR upscaling to 4K, "60→30" (`contentRate` 5), target 60, low queue, full screen, 3 HUD areas, all in one
-click. Real frames p50 25.3 / 25.3 ms, p95 26.0 / 25.7 ms, Independent Flip at 60 fps. That is about 0.9 ms
-above the same settings set by hand (24.3–24.7 ms). The one setting that differs is the preset's 3 HUD areas
-(HUD protection), and the GPU's own time grew by about as much (`gpuReady` 6.8 against 5.9 ms, the generated
-frame 8.6 against 7.7 ms); the HUD areas were not measured on their own, so that cause is likely, not shown.
+click. Real frames p50 25.3 / 25.3 ms, p95 26.0 / 25.7 ms, Independent Flip at 60 fps.
+
+### What the HUD areas cost, measured on their own
+
+The preset's one setting that the hand-set series did not have is its 3 HUD areas (HUD protection). They were
+measured on their own the same morning: the hand-set settings above (target 60, FSR 4 2X, FSR upscaling to 4K,
+"60→30", Lowest latency) without and with the GTA VI preset's 3 areas (set through the same
+`pushSetExclusionRegions` the dialog uses; the log reads `exclusion=true/3`), alternated in pairs, 4 pairs, a
+fresh data folder each run, the same released build.
+
+| Pair | Without the areas, p50 / p95 | With the 3 areas, p50 / p95 | Difference, p50 |
+|---|---|---|---|
+| 1 | 24.3 / 24.7 ms | 24.8 / 25.3 ms | +0.5 ms |
+| 2 | 24.6 / 25.4 ms | 25.1 / 25.6 ms | +0.5 ms |
+| 3 | 24.6 / 25.1 ms | 25.1 / 25.8 ms | +0.5 ms |
+| 4 | 24.7 / 25.2 ms | 25.1 / 25.7 ms | +0.4 ms |
+
+The 3 HUD areas cost about 0.5 ms (p50 and p95), in every pair. The generated frames took 0.5 ms longer too
+(p50 7.6–8.0 against 8.1–8.4 ms), and PresentMon shows Independent Flip at 60 fps in all 8 runs, so the cost is
+GPU work, not a change in how frames reach the screen. The preset's own runs (25.3 ms) sit 0.2 ms above the
+hand-set runs with the areas (24.8–25.1 ms), which is within run-to-run spread.
 
 ## Mistakes made while measuring
 
@@ -123,6 +140,9 @@ frame 8.6 against 7.7 ms); the HUD areas were not measured on their own, so that
   log and mixed earlier runs into the four target-120 results (n ≈ 7000 frames where a run has ≈ 770). Those
   results were thrown away; the runner now deletes the bench copy's log before each run and the series was run
   again.
+- The preset's extra cost was first written as "about 0.9 ms, most likely its HUD areas", from 2 preset runs
+  set against a separate hand-set series. Measured on their own in alternated pairs, the HUD areas cost about
+  0.5 ms; the rest was run-to-run spread between the two series.
 - The first commit of this evidence went out without its DCO sign-off, which every commit here carries; it was
   signed when the released build's section was added.
 

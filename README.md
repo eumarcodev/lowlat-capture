@@ -314,8 +314,8 @@ upscaling to 4K, "60→30", full screen), three settings in turn, from PushFPS's
 - **The released build (eumarcodev/PushFPS 4.5.9.2) measured again from a clean install:** both targets
   24.3–24.7 ms p50, PresentMon Independent Flip at 60 fps in every run. A target of 120 is unchanged (a cap of
   120 is never reached by 60 frames a second); only its per-second figure now reads true. The GTA VI preset
-  sets everything in one click and measures 25.3 ms p50, about 0.9 ms above the same settings set by hand,
-  most likely its 3 HUD areas (not measured on their own).
+  sets everything in one click and measures 25.3 ms p50. Its 3 HUD areas, measured on their own in
+  alternated pairs, cost about 0.5 ms (+0.4 to +0.5 ms p50 in all 4 pairs, GPU work: still Independent Flip).
 - FSR 3.1 frame generation was not played (the owner's choice).
 
 Details: [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
@@ -451,6 +451,11 @@ re-plugging the card, the visual check of the picture, and the hardware itself.
   was the p95 of the last 40 s. Measuring the cause from per-frame logs showed the figure 8 to 15 ms above the
   frames it describes after a start. Later that night a runner also read a log PushFPS had rotated and mixed
   old runs into four results; they were thrown away and run again with the log cleared before each run
+  ([evidence](docs/evidence/pushfps-target-60-vs-120-2026-11-29.md)).
+- **A cost estimated from two separate series (29 November 2026):** the AI wrote that the GTA VI preset cost
+  about 0.9 ms more than the same settings set by hand, "most likely its HUD areas", comparing 2 preset runs
+  with a separate series. The owner asked for the HUD areas to be measured on their own; in alternated pairs
+  they cost about 0.5 ms, and the rest was spread between the two series
   ([evidence](docs/evidence/pushfps-target-60-vs-120-2026-11-29.md)).
 
 ## Licence
