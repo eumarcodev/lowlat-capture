@@ -7,6 +7,15 @@ versions: [SemVer](https://semver.org/).
 
 ### Added
 
+- `docs/evidence/pushfps-target-60-vs-120-2026-11-29.md` and README rows: why a target of 60 FPS cost more
+  than 120 with FSR 2X and a 30 fps game. A cap equal to the output held each frame to the session's first
+  present (real frames 24.9–30.6 ms against 24.8 ms), and PushFPS's per-second capture → Present p95 kept
+  40 s of history (33.7–42.6 ms for frames that took 25–31). Fixed in eumarcodev/PushFPS (both targets
+  24.3–24.6 ms after), and the GTA VI preset now reaches the kept setting in one click. Also: the card was
+  read back on FW4.5c (the latest). Measured again on the released build eumarcodev/PushFPS 4.5.9.2 from a
+  clean install: both targets 24.3–24.7 ms p50 (PresentMon: Independent Flip, 60 fps); the GTA VI preset
+  25.3 ms p50, about 0.9 ms more, most likely its HUD areas. The FW4.2 / FW4.4 checks on the PS5 were closed
+  as not needed (evidence only, no firmware change).
 - `docs/evidence/pushfps-ps5-gta6-2026-11-29.md` and a README table: PushFPS with GTA VI on the PS5 (FSR 4
   frame generation 2X, FSR 4.1 upscaling to 4K, "60→30", full screen). Game fps 30, target 120 and "Lowest
   latency" measured 25.7 ms capture → Present (against 33.3 and 35.3 ms for the two other settings
