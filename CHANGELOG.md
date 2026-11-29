@@ -10,6 +10,10 @@ versions: [SemVer](https://semver.org/).
 - README: engineering principle 2, every test starts from a clean install (the app back to its
   installed defaults, only the settings under test changed). PushFPS was removed from the
   measuring PC for this.
+- `docs/evidence/pushfps-clean-install-2026-11-28.md`: PushFPS 4.5.9 measured again from a clean
+  install. Frame generation with upscaling reaches independent flip in full screen (0.39 ms p50
+  `Present` to screen with tearing, 3.7 ms with the default vsync); a notice over the picture forces
+  composition for about 3 s. The baseline's "never reaches independent flip" is corrected there.
 - `tools/fw-probe/genlock_ctl.py`: controls the FW4.2 genlock routine over HID (volatile; writes
   only its XDATA state block).
 - FW4.1b, FW4.2 and FW4.3 results on the reference card: both images written and verified, both
