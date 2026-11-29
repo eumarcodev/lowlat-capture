@@ -136,6 +136,10 @@ Frame generation with upscaling is the main use, so it comes first:
    Microsoft documents VRR through the tearing flag, so a VRR screen still runs variable refresh
    in full screen. Smooth pacing stays as its own choice. Expected: `Present` → screen 4.0 → ~0.9 ms
    plus the removed vsync wait. Measured with PresentMon and the phone.
+   *Done in eumarcodev/PushFPS (QML only, not pushed yet): 3.9 → 0.8 ms on a fixed refresh, 24–33 → under 1 ms
+   with VRR and Windows' dynamic refresh rate on, equal with VRR running; see
+   [pushfps-lowest-latency-2026-11-28.md](pushfps-lowest-latency-2026-11-28.md). The phone test is
+   still to come, as the last step.*
 3. **A measurement clock drawn into PushFPS's own frame** (off by default), so the phone test works
    in full screen without a window on top. It is needed to prove step 1, and is useful upstream for
    anyone who wants to check their own setup.
