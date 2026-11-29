@@ -318,7 +318,13 @@ upscaling to 4K, "60→30", full screen), three settings in turn, from PushFPS's
   alternated pairs, cost about 0.5 ms (+0.4 to +0.5 ms p50 in all 4 pairs, GPU work: still Independent Flip).
 - **The PS5 with GTA VI on the released build** (camera turning at one speed, 4 runs each): target 60 25.6–27.1 ms p50,
   target 120 25.5–28.4 ms, p95 about 35 ms for both (a second group of real frames about 10 ms later, in both
-  targets, cause not measured). The HUD areas in the game: about 0.5 to 1 ms (p95 +0.5 to +1.0 ms in all 4 pairs).
+  targets). The HUD areas in the game: about 0.5 to 1 ms (p95 +0.5 to +1.0 ms in all 4 pairs).
+- **The second group was the game's hitches** (a picture shown 3 refreshes, the next 1): two in a second made PushFPS
+  wait about 8 ms longer for that whole second. Fixed in eumarcodev/PushFPS (branch `fix/hitch-pair-phase`, a local
+  build): with the generator hitching (`lowlat-probe gen --hitch-every 4 --hitch-pair-ms 300`) p95 32.5 → 25.7 ms,
+  no change without hitches; on the PS5 the slow frames that are not the hitch frame itself went from hundreds a
+  run to 0–1, mean 28.2–32.6 → 27.3–27.4 ms where the game hitched
+  ([evidence](docs/evidence/pushfps-hitch-pair-phase-2026-11-29.md)).
 - FSR 3.1 frame generation was not played (the owner's choice).
 
 Details: [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
@@ -460,6 +466,11 @@ re-plugging the card, the visual check of the picture, and the hardware itself.
   with a separate series. The owner asked for the HUD areas to be measured on their own; in alternated pairs
   they cost about 0.5 ms, and the rest was spread between the two series
   ([evidence](docs/evidence/pushfps-target-60-vs-120-2026-11-29.md)).
+- **A hitch generator that did not hitch (29 November 2026):** the AI's first `--hitch-every` held a picture and
+  moved everything after it (PushFPS saw pairs 17 ms apart, not the console's 50), and its clock changed on the
+  repeated refresh, so PushFPS saw a new picture and no hitch. Both were found because the first runs showed
+  nothing to fix; the first fix also did nothing, because it compared a pair with its own spacing. Each was
+  checked in the log before measuring ([evidence](docs/evidence/pushfps-hitch-pair-phase-2026-11-29.md)).
 
 ## Licence
 

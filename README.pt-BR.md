@@ -264,8 +264,13 @@ FSR 4.1 para 4K, "60→30", tela cheia), três configurações em sequência, pe
   GPU: continua em Independent Flip).
 - **O PS5 com GTA VI na versão lançada** (câmera girando numa velocidade só, 4 execuções de cada): alvo 60 25,6–27,1 ms
   de p50, alvo 120 25,5–28,4 ms, p95 por volta de 35 ms nos dois (um segundo grupo de quadros reais cerca de
-  10 ms depois, nos dois alvos, causa não medida). As áreas de HUD no jogo: cerca de 0,5 a 1 ms (p95 +0,5 a
-  +1,0 ms nos 4 pares).
+  10 ms depois, nos dois alvos). As áreas de HUD no jogo: cerca de 0,5 a 1 ms (p95 +0,5 a +1,0 ms nos 4 pares).
+- **O segundo grupo eram os soluços do jogo** (uma imagem por 3 atualizações, a seguinte por 1): dois em um segundo
+  faziam o PushFPS esperar cerca de 8 ms a mais o segundo inteiro. Corrigido no eumarcodev/PushFPS (branch
+  `fix/hitch-pair-phase`, build local): com o gerador soluçando (`lowlat-probe gen --hitch-every 4 --hitch-pair-ms 300`)
+  p95 32,5 → 25,7 ms, sem mudança sem soluços; no PS5 os quadros lentos que não são o próprio quadro do soluço
+  passaram de centenas por execução para 0–1, média 28,2–32,6 → 27,3–27,4 ms onde o jogo soluçou
+  ([evidência](docs/evidence/pushfps-hitch-pair-phase-2026-11-29.md)).
 - A geração de quadros FSR 3.1 não foi jogada (escolha do dono).
 
 Detalhes (em inglês): [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
@@ -517,6 +522,12 @@ replugar a placa, a conferência visual da imagem e o próprio hardware.
   HUD", comparando 2 execuções da predefinição com uma série separada. O dono pediu para medir as áreas de HUD
   sozinhas; em pares alternados elas custam cerca de 0,5 ms, e o resto era variação entre as duas séries
   ([evidência](docs/evidence/pushfps-target-60-vs-120-2026-11-29.md)).
+- **Um gerador de soluços que não soluçava (29 de novembro de 2026):** o primeiro `--hitch-every` da IA segurava uma
+  imagem e atrasava tudo depois dela (o PushFPS via pares a 17 ms, não os 50 do console), e o relógio dele mudava
+  na atualização repetida, então o PushFPS via uma imagem nova e nenhum soluço. Os dois apareceram porque as
+  primeiras execuções não mostravam nada para corrigir; a primeira correção também não fazia nada, porque
+  comparava o par com o próprio espaçamento. Cada um foi conferido no log antes de medir
+  ([evidência](docs/evidence/pushfps-hitch-pair-phase-2026-11-29.md)).
 
 ## Licença
 
