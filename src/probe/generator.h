@@ -43,6 +43,10 @@ struct GenOptions {
     // pixels a second (of the generator's picture) under the stamps and clock, with an object
     // moving over it (motion.h). Content frame time, not refreshes, sets the positions.
     double motionPixelsPerSecond = 0;
+    // Game hitches (hitch.h, 3-1 catch-up), in refreshes: a burst every hitchEvery refreshes (0 = none), its second
+    // hitch hitchPair refreshes after the first (0 = one a burst).
+    int64_t hitchEvery = 0;
+    int64_t hitchPair = 0;
 };
 
 struct DisplayRecord {

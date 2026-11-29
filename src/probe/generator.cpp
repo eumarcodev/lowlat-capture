@@ -1,6 +1,7 @@
 #include "generator.h"
 
 #include "clock.h"
+#include "hitch.h"
 #include "motion.h"
 #include "stamp.h"
 
@@ -421,8 +422,12 @@ void Generator::threadMain(GenOptions o)
         // Content held for o.holdRefreshes refreshes: the stamp, clock and frame number of the first
         // refresh of the group (frames are counted from 1).
         const int64_t hold = o.holdRefreshes > 1 ? o.holdRefreshes : 1;
-        const uint32_t content = uint32_t((int64_t(frame) - 1) / hold * hold + 1);
-        const int64_t contentShown = predicted - int64_t(frame - content) * period;
+        // With hitches a picture is shown a refresh longer and the next a refresh shorter (hitch.h).
+        const int64_t hitchShown = hitch::effective(int64_t(frame), hitch::Schedule{o.hitchEvery, o.hitchPair}, hold);
+        const uint32_t content = uint32_t((hitchShown - 1) / hold * hold + 1);
+        // Every refresh of a picture shows the time it was first shown, so a held picture repeats exactly.
+        const int64_t first = hitch::firstShown(int64_t(content), hitch::Schedule{o.hitchEvery, o.hitchPair}, hold);
+        const int64_t contentShown = predicted - (int64_t(frame) - first) * period;
         if (o.stamps) stamp::layout(content, bw, bh, whites, blacks);
         if (o.clock) {
             const auto box = stamp::clockBox(bw, bh);

@@ -38,6 +38,7 @@ void usage()
         "  lowlat-probe capture [options]\n"
         "      Capture only (any source, e.g. the PS5): frame rate, frame intervals, driver -> app delay.\n\n"
         "  lowlat-probe gen --output N [--seconds S] [--content-fps N] [--motion PX]\n"
+        "                  [--hitch-every S [--hitch-pair-ms MS]]\n"
         "      Generator only (does not open the card): numbered frames and a ms clock on output N,\n"
         "      so another app can show the card during the phone test. Esc closes it.\n\n"
         "  lowlat-probe counter [--output N] [--seconds S]\n"
@@ -56,6 +57,9 @@ void usage()
         "  --motion PX         gen: a scene panning PX pixels a second with an object moving over it,\n"
         "                      under the stamps and clock, for frame generation quality tests\n"
         "                      (default: the plain grey picture)\n"
+        "  --hitch-every S     gen: every S seconds the game misses a refresh: one picture is shown a\n"
+        "                      refresh longer and the next a refresh shorter (3-1 at 30 fps in 60 Hz)\n"
+        "  --hitch-pair-ms MS  gen: a second hitch MS ms after each one, as two hitches in a second\n"
         "  --windowed          borderless window instead of exclusive fullscreen\n"
         "  --force             allow exclusive fullscreen on the primary display\n"
         "  --bottom            counter: small window (30%%) in the bottom-left corner instead of the top-left quarter\n"
@@ -78,6 +82,8 @@ struct Args {
     double genHz = 60.0;
     double contentFps = 0;  // 0 = every refresh is new content
     double motion = 0;      // gen: pan speed in px/s; 0 = plain grey picture
+    double hitchEvery = 0;  // gen: seconds between hitch bursts; 0 = none
+    double hitchPairMs = 0; // gen: a burst's second hitch this many ms after its first; 0 = one
     bool windowed = false;
     bool force = false;
     bool bottom = false;
@@ -124,6 +130,8 @@ bool parseArgs(int argc, char** argv, Args& a)
         } else if (k == "--gen-hz") a.genHz = std::stod(next());
         else if (k == "--content-fps") a.contentFps = std::stod(next());
         else if (k == "--motion") a.motion = std::stod(next());
+        else if (k == "--hitch-every") a.hitchEvery = std::stod(next());
+        else if (k == "--hitch-pair-ms") a.hitchPairMs = std::stod(next());
         else if (k == "--windowed") a.windowed = true;
         else if (k == "--force") a.force = true;
         else if (k == "--bottom") a.bottom = true;
@@ -386,6 +394,12 @@ int cmdCounter(const Args& a, bool generatorOnly)
             return 2;
         }
         g.motionPixelsPerSecond = a.motion;
+        if (a.hitchEvery < 0 || a.hitchPairMs < 0 || (a.hitchPairMs > 0 && a.hitchPairMs >= a.hitchEvery * 1000)) {
+            std::fprintf(stderr, "error: --hitch-every needs seconds above 0, and --hitch-pair-ms less than that\n");
+            return 2;
+        }
+        g.hitchEvery = int64_t(a.hitchEvery * a.genHz + 0.5);
+        g.hitchPair = a.hitchEvery > 0 ? int64_t(a.hitchPairMs * a.genHz / 1000 + 0.5) : 0;
     } else {
         g.exclusive = false;
         g.stamps = false;
