@@ -320,12 +320,21 @@ upscaling to 4K, "60→30", full screen), three settings in turn, from PushFPS's
   target 120 25.5–28.4 ms, p95 about 35 ms for both (a second group of real frames about 10 ms later, in both
   targets). The HUD areas in the game: about 0.5 to 1 ms (p95 +0.5 to +1.0 ms in all 4 pairs).
 - **The second group was the game's hitches** (a picture shown 3 refreshes, the next 1): two in a second made PushFPS
-  wait about 8 ms longer for that whole second. Fixed in eumarcodev/PushFPS (branch `fix/hitch-pair-phase`, a local
-  build): with the generator hitching (`lowlat-probe gen --hitch-every 4 --hitch-pair-ms 300`) p95 32.5 → 25.7 ms,
+  wait about 8 ms longer for that whole second. Fixed in eumarcodev/PushFPS 4.5.9.3 (measured on a local build of the
+  same code): with the generator hitching (`lowlat-probe gen --hitch-every 4 --hitch-pair-ms 300`) p95 32.5 → 25.7 ms,
   no change without hitches; on the PS5 the slow frames that are not the hitch frame itself went from hundreds a
   run to 0–1, mean 28.2–32.6 → 27.3–27.4 ms where the game hitched
   ([evidence](docs/evidence/pushfps-hitch-pair-phase-2026-11-29.md)).
 - FSR 3.1 frame generation was not played (the owner's choice).
+
+**What changed in PushFPS because of these measurements** (eumarcodev/PushFPS, each measured before it went in):
+
+| Release | Change | Measured gain |
+|---|---|---|
+| 4.5.9.2 | A target of 60 no longer waits for the output cap when frames already come at 60 | Real frames p50 24.9–30.6 → 24.3–24.7 ms with target 60 (target 120 unchanged) |
+| 4.5.9.2 | The per-second capture → Present figure looks back 5 s, not 40 s | The figure reads the frames' real delay (33.7–42.6 ms shown for frames of 25–31) |
+| 4.5.9.2 | The GTA VI preset sets the kept setting in one click (duplicate removal, "60→30", upscaling, Lowest latency, 3 HUD areas) | Same delay as setting it by hand (25.3 ms p50); the HUD areas cost 0.5 to 1 ms |
+| 4.5.9.3 | A game hitch no longer holds the next second of frames about 8 ms late | Generator hitching: p95 32.5 → 25.7 ms; PS5: slow frames that are not the hitch frame itself hundreds a run → 0–1 |
 
 Details: [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
 [docs/evidence/pushfps-fg-quality-motion-2026-11-29.md](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md),

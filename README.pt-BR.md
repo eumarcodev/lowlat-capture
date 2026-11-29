@@ -266,12 +266,21 @@ FSR 4.1 para 4K, "60→30", tela cheia), três configurações em sequência, pe
   de p50, alvo 120 25,5–28,4 ms, p95 por volta de 35 ms nos dois (um segundo grupo de quadros reais cerca de
   10 ms depois, nos dois alvos). As áreas de HUD no jogo: cerca de 0,5 a 1 ms (p95 +0,5 a +1,0 ms nos 4 pares).
 - **O segundo grupo eram os soluços do jogo** (uma imagem por 3 atualizações, a seguinte por 1): dois em um segundo
-  faziam o PushFPS esperar cerca de 8 ms a mais o segundo inteiro. Corrigido no eumarcodev/PushFPS (branch
-  `fix/hitch-pair-phase`, build local): com o gerador soluçando (`lowlat-probe gen --hitch-every 4 --hitch-pair-ms 300`)
+  faziam o PushFPS esperar cerca de 8 ms a mais o segundo inteiro. Corrigido no eumarcodev/PushFPS 4.5.9.3
+  (medido num build local do mesmo código): com o gerador soluçando (`lowlat-probe gen --hitch-every 4 --hitch-pair-ms 300`)
   p95 32,5 → 25,7 ms, sem mudança sem soluços; no PS5 os quadros lentos que não são o próprio quadro do soluço
   passaram de centenas por execução para 0–1, média 28,2–32,6 → 27,3–27,4 ms onde o jogo soluçou
   ([evidência](docs/evidence/pushfps-hitch-pair-phase-2026-11-29.md)).
 - A geração de quadros FSR 3.1 não foi jogada (escolha do dono).
+
+**O que mudou no PushFPS por causa destas medições** (eumarcodev/PushFPS, cada mudança medida antes de entrar):
+
+| Versão | Mudança | Ganho medido |
+|---|---|---|
+| 4.5.9.2 | Um alvo de 60 não espera mais o teto de saída quando os quadros já chegam a 60 | Quadros reais p50 24,9–30,6 → 24,3–24,7 ms com alvo 60 (alvo 120 sem mudança) |
+| 4.5.9.2 | O número por segundo de captura → Present olha 5 s para trás, não 40 s | O número mostra o atraso real (mostrava 33,7–42,6 ms para quadros de 25–31) |
+| 4.5.9.2 | A predefinição de GTA VI aplica a configuração escolhida em um clique (remoção de duplicados, "60→30", upscaling, Latência mínima, 3 áreas de HUD) | Mesmo atraso que configurar à mão (25,3 ms de p50); as áreas de HUD custam 0,5 a 1 ms |
+| 4.5.9.3 | Um soluço do jogo não segura mais o segundo seguinte cerca de 8 ms atrasado | Gerador soluçando: p95 32,5 → 25,7 ms; PS5: quadros lentos que não são o próprio quadro do soluço, de centenas por execução para 0–1 |
 
 Detalhes (em inglês): [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
 [docs/evidence/pushfps-fg-quality-motion-2026-11-29.md](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md),
