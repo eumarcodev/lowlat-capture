@@ -206,8 +206,8 @@ placa e a TV vêm por cima):
 
 - Um jogo a 30 fps custa ~8 ms a mais que um a 60 fps: o quadro real espera mais pelo gerado.
 - A 30 fps os três ficam a menos de 1 ms um do outro; a 60 fps o FSR 4 é o mais estável. Ponto de
-  partida recomendado: **upscaling FSR 4 com geração de quadros FSR 3.1 ou FSR 4** (o teste de qualidade
-  de imagem abaixo favorece o FSR 3.1), a confirmar jogando.
+  partida recomendado: **upscaling FSR 4 com geração de quadros FSR 4**, como jogado com o GTA VI abaixo (o
+  teste de qualidade de imagem abaixo favorece o FSR 3.1 numa cena sintética; o FSR 3.1 não foi jogado).
 - Qualquer coisa por cima da imagem em tela cheia (outra janela, uma notificação, a barra de controle) faz
   o Windows compor: de 0,4 para ~15 ms entre o Present e a tela.
 
@@ -231,8 +231,23 @@ cada, todas a partir de instalação limpa):
 - As diferenças ficam abaixo de 1 dB; com o dobro do intervalo, todo método fica abaixo da mistura no giro
   rápido.
 
+**Jogado com o GTA VI no PS5.** A mesma cadeia com o jogo de verdade (geração de quadros FSR 4 2X, upscaling
+FSR 4.1 para 4K, "60→30", tela cheia), três configurações em sequência, pelo log do PushFPS:
+
+| Configuração | Captura → Present (p95 por segundo, mediana) | Present → tela p50 / p95 | Menor taxa de quadros |
+|---|---|---|---|
+| FPS do jogo 60, alvo 120, Menor latência desligado | 33,3 ms | 1,22 / 6,17 ms | 29 |
+| FPS do jogo 30, alvo 60, Menor latência ligado | 35,3 ms | 0,51 / 0,86 ms | 53 |
+| **FPS do jogo 30, alvo 120, Menor latência ligado** | **25,7 ms** | **0,49 / 0,85 ms** | **54** |
+
+- A última é a que ficou: a mais baixa e a mais estável, igual ao jogo a 30 fps simulado (24,7 ms), e o dono
+  achou melhor jogando e gostou da imagem. O alvo de exatamente 60 pareceu e mediu pior; o porquê não foi
+  medido. O FSR continua parando em 2X, então o alvo 120 dá 60 quadros por segundo.
+- A geração de quadros FSR 3.1 não foi jogada (escolha do dono).
+
 Detalhes (em inglês): [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
-[docs/evidence/pushfps-fg-quality-motion-2026-11-29.md](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md).
+[docs/evidence/pushfps-fg-quality-motion-2026-11-29.md](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md),
+[docs/evidence/pushfps-ps5-gta6-2026-11-29.md](docs/evidence/pushfps-ps5-gta6-2026-11-29.md).
 
 ## Firmware modificado: resultados
 
@@ -461,6 +476,12 @@ replugar a placa, a conferência visual da imagem e o próprio hardware.
   foi aproveitado. O executor agora fecha qualquer cópia do PushFPS do banco que tenha ficado aberta
   antes de cada execução e para com um arquivo `STOP` em vez de ser encerrado à força
   ([evidência](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md)).
+- **Uma causa deduzida de um campo do log (29 de novembro de 2026):** quando o dono achou a sessão no
+  PS5 pior depois de uma mudança de configuração, a IA comparou os logs ainda com os segundos em que a
+  geração de quadros não estava rodando (p95 de 0,0), o que fez a diferença parecer maior (27,4 → 35,4 ms
+  em vez de 33,3 → 35,3), e culpou o alvo de 60 FPS com base num campo `[pacing] requested=` que na
+  verdade é a fila de baixa latência. Ela corrigiu as duas coisas ao medir a configuração seguinte
+  ([evidência](docs/evidence/pushfps-ps5-gta6-2026-11-29.md)).
 
 ## Licença
 

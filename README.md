@@ -263,8 +263,8 @@ and the TV come on top):
 
 - A 30 fps game costs ~8 ms more than a 60 fps one: the real frame waits longer for the generated one.
 - At 30 fps the three are within 1 ms; at 60 fps FSR 4 is the steadiest. Recommended start: **FSR 4 upscaling
-  with FSR 3.1 or FSR 4 frame generation** (the picture quality test below favours FSR 3.1), confirmed by
-  playing.
+  with FSR 4 frame generation**, as played with GTA VI below (the picture quality test below favours
+  FSR 3.1 on a synthetic scene; FSR 3.1 was not played).
 - Anything over the full-screen picture (another window, a notification, the control bar) makes Windows
   compose it: from 0.4 to ~15 ms between Present and the screen.
 
@@ -286,8 +286,23 @@ motion of a **30 fps game in play** (3 runs each, every run from a clean install
   with GTA VI compares **FSR 4 and FSR 3.1** frame generation, both with FSR 4 upscaling.
 - The differences are under 1 dB; at twice the gap every method falls below a blend on the fast turn.
 
+**Played with GTA VI on the PS5.** The same chain with the real game (FSR 4 frame generation 2X, FSR 4.1
+upscaling to 4K, "60→30", full screen), three settings in turn, from PushFPS's log:
+
+| Setting | Capture → Present (p95 a second, median) | Present → screen p50 / p95 | Lowest frames a second |
+|---|---|---|---|
+| Game fps 60, target 120, Lowest latency off | 33.3 ms | 1.22 / 6.17 ms | 29 |
+| Game fps 30, target 60, Lowest latency on | 35.3 ms | 0.51 / 0.86 ms | 53 |
+| **Game fps 30, target 120, Lowest latency on** | **25.7 ms** | **0.49 / 0.85 ms** | **54** |
+
+- The last is the one kept: the lowest and steadiest, the same as the simulated 30 fps game (24.7 ms), and
+  the owner found it better while playing and liked its picture. A target of exactly 60 felt and measured
+  worse; why was not measured. FSR still stops at 2X, so 120 gives 60 frames a second.
+- FSR 3.1 frame generation was not played (the owner's choice).
+
 Details: [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
-[docs/evidence/pushfps-fg-quality-motion-2026-11-29.md](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md).
+[docs/evidence/pushfps-fg-quality-motion-2026-11-29.md](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md),
+[docs/evidence/pushfps-ps5-gta6-2026-11-29.md](docs/evidence/pushfps-ps5-gta6-2026-11-29.md).
 
 ## Build
 
@@ -406,6 +421,12 @@ re-plugging the card, the visual check of the picture, and the hardware itself.
   a restart. No numbers from that stretch were kept. The runner now closes any bench copy of PushFPS
   left open before each run and stops on a `STOP` file instead of being killed
   ([evidence](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md)).
+- **A cause guessed from a log field (29 November 2026):** when the owner felt the PS5 session worse
+  after a settings change, the AI compared the logs with the seconds where frame generation was not
+  running still in (a p95 of 0.0), which made the difference look larger (27.4 → 35.4 ms instead of
+  33.3 → 35.3), and blamed the target of 60 FPS on a `[pacing] requested=` field that is in fact the
+  low-latency queue. It corrected both when measuring the next setting
+  ([evidence](docs/evidence/pushfps-ps5-gta6-2026-11-29.md)).
 
 ## Licence
 
