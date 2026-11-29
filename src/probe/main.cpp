@@ -37,7 +37,7 @@ void usage()
         "      capture card's HDMI input, captures them and reports display -> app latency.\n\n"
         "  lowlat-probe capture [options]\n"
         "      Capture only (any source, e.g. the PS5): frame rate, frame intervals, driver -> app delay.\n\n"
-        "  lowlat-probe gen --output N [--seconds S] [--content-fps N]\n"
+        "  lowlat-probe gen --output N [--seconds S] [--content-fps N] [--motion PX]\n"
         "      Generator only (does not open the card): numbered frames and a ms clock on output N,\n"
         "      so another app can show the card during the phone test. Esc closes it.\n\n"
         "  lowlat-probe counter [--output N] [--seconds S]\n"
@@ -53,6 +53,9 @@ void usage()
         "  --gen-hz N          generator refresh rate                 (default 60)\n"
         "  --content-fps N     gen: new content N times a second, each frame held for gen-hz/N\n"
         "                      refreshes, as a game at 30 fps in a 60 Hz signal (default gen-hz)\n"
+        "  --motion PX         gen: a scene panning PX pixels a second with an object moving over it,\n"
+        "                      under the stamps and clock, for frame generation quality tests\n"
+        "                      (default: the plain grey picture)\n"
         "  --windowed          borderless window instead of exclusive fullscreen\n"
         "  --force             allow exclusive fullscreen on the primary display\n"
         "  --bottom            counter: small window (30%%) in the bottom-left corner instead of the top-left quarter\n"
@@ -74,6 +77,7 @@ struct Args {
     int genW = 1920, genH = 1080;
     double genHz = 60.0;
     double contentFps = 0;  // 0 = every refresh is new content
+    double motion = 0;      // gen: pan speed in px/s; 0 = plain grey picture
     bool windowed = false;
     bool force = false;
     bool bottom = false;
@@ -119,6 +123,7 @@ bool parseArgs(int argc, char** argv, Args& a)
             if (!parseSize(next(), a.genW, a.genH)) return false;
         } else if (k == "--gen-hz") a.genHz = std::stod(next());
         else if (k == "--content-fps") a.contentFps = std::stod(next());
+        else if (k == "--motion") a.motion = std::stod(next());
         else if (k == "--windowed") a.windowed = true;
         else if (k == "--force") a.force = true;
         else if (k == "--bottom") a.bottom = true;
@@ -376,6 +381,11 @@ int cmdCounter(const Args& a, bool generatorOnly)
             }
             g.holdRefreshes = hold;
         }
+        if (a.motion < 0) {
+            std::fprintf(stderr, "error: --motion needs a speed of 0 or more pixels a second\n");
+            return 2;
+        }
+        g.motionPixelsPerSecond = a.motion;
     } else {
         g.exclusive = false;
         g.stamps = false;

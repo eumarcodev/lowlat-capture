@@ -83,3 +83,7 @@ about 25 ms from the capture to the screen. The owner checks the picture by play
 
 Not checked: picture quality with moving content, 4X (only FSR 4 and PushFlow offer it), upscaling to
 1440p or none (frame generation at a smaller size), the phone test.
+
+**Update (same night):** picture quality with moving content is in
+[pushfps-fg-quality-motion-2026-11-29.md](pushfps-fg-quality-motion-2026-11-29.md): on that synthetic
+scene FSR 3.1 makes a better picture than FSR 4 at the same delay, so the game test compares both.

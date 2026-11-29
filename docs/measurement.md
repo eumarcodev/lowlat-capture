@@ -84,6 +84,13 @@ frame number) is held for `gen-hz / content-fps` refreshes, and the clock shows 
 the content first reached the screen, so the delay is still measured from its first appearance. An
 app that removes repeated frames (PushFPS's "60→30" mode) then sees 30 new frames a second.
 
+To test what frame generation makes of motion, add `--motion PX`: under the same stamps, clock and frame
+number the generator draws a sunset city that pans PX pixels a second to the left (a camera turning
+right), with a disc of coloured rings moving over it on its own path. Positions follow the content
+frame's time, so `--motion 960` moves as fast with `--content-fps 30` as with 60. Without `--motion` the
+picture is the plain grey one, as before. Used with PushFPS's *Test frame quality* in
+[evidence/pushfps-fg-quality-motion-2026-11-29.md](evidence/pushfps-fg-quality-motion-2026-11-29.md).
+
 ### 4b. Own viewer, self-measured (no phone)
 
 `lowlat-view` reads the generator's clock from every captured frame and draws its own clock (the

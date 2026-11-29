@@ -7,6 +7,15 @@ versions: [SemVer](https://semver.org/).
 
 ### Added
 
+- `lowlat-probe gen --motion PX`: a moving scene under the stamps and clock (a sunset city panning PX
+  pixels a second with an object moving over it, the same speed at any `--content-fps`); without it the
+  picture is the grey one as before. `tests/motion_test.cpp`.
+- `docs/evidence/pushfps-fg-quality-motion-2026-11-29.md` and a README table: PushFPS's frame quality
+  test with that scene, FSR 4, FSR 3.1 and AMD FRC at 30 and 60 fps of content and two pan speeds, 36 runs
+  from a clean install. At the gap of a 30 fps game in play FSR 3.1 gains 0.79–0.83 dB over a plain blend,
+  AMD FRC 0.87 to −0.06, FSR 4 0.13–0.34. The recommendation now names FSR 3.1 or FSR 4 frame generation.
+- README: a trademarks section (the project is independent; GTA belongs to Take-Two / Rockstar Games,
+  PlayStation to Sony), and a new entry in the AI's mistakes (two test series running at once).
 - `docs/evidence/pushfps-fg-amd-4k-2026-11-29.md` and a README section: PushFPS frame generation on
   AMD at 4K 2X with FSR 4.1 upscaling, by method, for 60 fps content and for a simulated 30 fps game
   (GTA VI on a base PS5). At 30 fps FSR 4 and FSR 3.1 take 24.7 ms on the PC and AMD FRC 25.5 ms, all
