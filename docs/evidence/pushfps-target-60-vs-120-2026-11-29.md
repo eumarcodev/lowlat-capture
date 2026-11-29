@@ -190,7 +190,8 @@ playing normally; these runs read every frame while the camera turns.
 
 - Whether the GTA VI preset's HUD areas are worth their cost is for the eye: nothing here measures how the HUD
   looks with and without them, and the areas' edges are estimates from footage made before the game came out.
-- The cause of the second group of real frames in the game (34–36 ms).
+- The cause of the second group of real frames in the game (34–36 ms) was found and fixed afterwards:
+  [pushfps-hitch-pair-phase-2026-11-29.md](pushfps-hitch-pair-phase-2026-11-29.md).
 - The phone test (the owner dropped it).
 - The FW4.2 / FW4.4 checks on the PS5 were closed as not needed (the owner, 29 November 2026): they were
   evidence only, and the card is on FW4.5c, the latest, with no firmware change.
