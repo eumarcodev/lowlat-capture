@@ -7,6 +7,9 @@ versions: [SemVer](https://semver.org/).
 
 ### Added
 
+- README: engineering principle 2, every test starts from a clean install (the app back to its
+  installed defaults, only the settings under test changed). PushFPS was removed from the
+  measuring PC for this.
 - `tools/fw-probe/genlock_ctl.py`: controls the FW4.2 genlock routine over HID (volatile; writes
   only its XDATA state block).
 - FW4.1b, FW4.2 and FW4.3 results on the reference card: both images written and verified, both
