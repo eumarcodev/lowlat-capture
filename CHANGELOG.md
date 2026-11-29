@@ -7,6 +7,10 @@ versions: [SemVer](https://semver.org/).
 
 ### Added
 
+- `docs/evidence/pushfps-ps5-gta6-2026-11-29.md` and a README table: PushFPS with GTA VI on the PS5 (FSR 4
+  frame generation 2X, FSR 4.1 upscaling to 4K, "60→30", full screen). Game fps 30, target 120 and "Lowest
+  latency" measured 25.7 ms capture → Present (against 33.3 and 35.3 ms for the two other settings
+  played) and was kept; the recommendation now names FSR 4 frame generation. FSR 3.1 was not played.
 - `lowlat-probe gen --motion PX`: a moving scene under the stamps and clock (a sunset city panning PX
   pixels a second with an object moving over it, the same speed at any `--content-fps`); without it the
   picture is the grey one as before. `tests/motion_test.cpp`.
