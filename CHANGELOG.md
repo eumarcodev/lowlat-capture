@@ -7,6 +7,15 @@ versions: [SemVer](https://semver.org/).
 
 ### Added
 
+- `docs/evidence/pushfps-measure-clock-2026-11-29.md`: step 3 of the PushFPS plan (changed in
+  eumarcodev/PushFPS). PushFPS draws the phone test's native clock into its own frame, off unless
+  switched on; full screen stays in independent flip (0.85 ms) and `read_clocks.py` reads both clocks.
+  First local build of PushFPS on the reference PC.
+- `docs/evidence/pushfps-lowest-latency-2026-11-28.md`: step 2 of the PushFPS plan (changed in
+  eumarcodev/PushFPS). "Lowest latency" with frame
+  generation off presents with tearing: `Present` to screen 3.9 → 0.8 ms on a fixed 165 Hz, 24–33 →
+  under 1 ms with VRR and Windows' dynamic refresh rate on (which holds the desktop at 60 Hz), equal
+  with VRR running. The TV needs Game Mode for VRR.
 - README: engineering principle 2, every test starts from a clean install (the app back to its
   installed defaults, only the settings under test changed). PushFPS was removed from the
   measuring PC for this.
