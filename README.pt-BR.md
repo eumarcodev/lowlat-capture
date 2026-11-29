@@ -269,8 +269,9 @@ FSR 4.1 para 4K, "60→30", tela cheia), três configurações em sequência, pe
   faziam o PushFPS esperar cerca de 8 ms a mais o segundo inteiro. Corrigido no eumarcodev/PushFPS 4.5.9.3
   (medido num build local do mesmo código): com o gerador soluçando (`lowlat-probe gen --hitch-every 4 --hitch-pair-ms 300`)
   p95 32,5 → 25,7 ms, sem mudança sem soluços; no PS5 os quadros lentos que não são o próprio quadro do soluço
-  passaram de centenas por execução para 0–1, média 28,2–32,6 → 27,3–27,4 ms onde o jogo soluçou
-  ([evidência](docs/evidence/pushfps-hitch-pair-phase-2026-11-29.md)).
+  passaram de centenas por execução para 0–1, média 28,2–32,6 → 27,3–27,4 ms onde o jogo soluçou. Em 45 minutos
+  de jogo na 4.5.9.3 lançada a fase do par passou de 30 ms em 3 % dos segundos com uns 24 soluços por minuto
+  (9 % na 4.5.9 com 16) ([evidência](docs/evidence/pushfps-hitch-pair-phase-2026-11-29.md)).
 - A geração de quadros FSR 3.1 não foi jogada (escolha do dono).
 
 **O que mudou no PushFPS por causa destas medições** (eumarcodev/PushFPS, cada mudança medida antes de entrar):
