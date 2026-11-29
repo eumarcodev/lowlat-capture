@@ -105,6 +105,31 @@ from session to session:
 - With more hitches a minute than either earlier session, the phase stayed near its usual value: what the
   alternated runs above showed, seen once more in play.
 
+The setting played, read from that session's log and PushFPS's preferences:
+
+| | |
+|---|---|
+| Console and game | Base PS5 ("fat", with disc drive), GTA VI at 30 fps |
+| Capture | Reference card on FW4.5c, 1920×1080 at 59.94 frames a second, YUY2 |
+| Frame generation | FSR 4 (AMD provider 4.0.2), 2X |
+| Upscaling | FSR 4.1.2, 1920×1080 → 3840×2160 |
+| Duplicate removal | "60→30" |
+| Target | 120 FPS (the console profile's) |
+| Pacing | Smooth frame pacing (waits for the display's refresh, variable refresh requested), Lowest latency (low queue: 1 frame waiting), full screen |
+| Off | AI picture enhancement, HUD areas, Crosshair Hold |
+| PC and screen | AMD Radeon RX 9070 XT; Samsung QN90F, 3840×2160 at 165 Hz, variable refresh on |
+
+Frames a second over the 45 minutes (one reading a second, 2 682 seconds):
+
+| | Median | Lowest 5 % | Lowest 1 % |
+|---|---|---|---|
+| Samples from the capture card | 59.94 | — | — |
+| New pictures from the game (frame generation's real frames) | 30 | 29 | — |
+| Frames shown (DXGI Present calls) | 60 | 59 | 46 |
+| Present → screen (DXGI frame statistics) | 0.47 ms (p50) | 0.84 ms (p95) | — |
+
+The target of 120 shows 60: FSR stops at 2X, and 30 × 2 is 60.
+
 ## Not done
 
 - The fix was measured on a local build of the branch; it was released the same day as eumarcodev/PushFPS 4.5.9.3
