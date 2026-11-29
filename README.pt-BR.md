@@ -262,6 +262,10 @@ FSR 4.1 para 4K, "60→30", tela cheia), três configurações em sequência, pe
   ler o atraso real. A predefinição de GTA VI faz tudo em um clique e mede 25,3 ms de p50. As suas 3 áreas de HUD,
   medidas sozinhas em pares alternados, custam cerca de 0,5 ms (+0,4 a +0,5 ms de p50 nos 4 pares, trabalho da
   GPU: continua em Independent Flip).
+- **O PS5 com GTA VI na versão lançada** (câmera girando numa velocidade só, 4 execuções de cada): alvo 60 25,6–27,1 ms
+  de p50, alvo 120 25,5–28,4 ms, p95 por volta de 35 ms nos dois (um segundo grupo de quadros reais cerca de
+  10 ms depois, nos dois alvos, causa não medida). As áreas de HUD no jogo: cerca de 0,5 a 1 ms (p95 +0,5 a
+  +1,0 ms nos 4 pares).
 - A geração de quadros FSR 3.1 não foi jogada (escolha do dono).
 
 Detalhes (em inglês): [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
