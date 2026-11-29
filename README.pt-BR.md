@@ -206,13 +206,33 @@ placa e a TV vêm por cima):
 
 - Um jogo a 30 fps custa ~8 ms a mais que um a 60 fps: o quadro real espera mais pelo gerado.
 - A 30 fps os três ficam a menos de 1 ms um do outro; a 60 fps o FSR 4 é o mais estável. Ponto de
-  partida recomendado: **geração de quadros FSR 4 com upscaling FSR 4**, a confirmar jogando.
+  partida recomendado: **upscaling FSR 4 com geração de quadros FSR 3.1 ou FSR 4** (o teste de qualidade
+  de imagem abaixo favorece o FSR 3.1), a confirmar jogando.
 - Qualquer coisa por cima da imagem em tela cheia (outra janela, uma notificação, a barra de controle) faz
   o Windows compor: de 0,4 para ~15 ms entre o Present e a tela.
-- A qualidade de imagem ainda não foi comparada: a imagem do gerador não se move, então todo método
-  deforma os carimbos e os dígitos. Um gerador com conteúdo em movimento é o próximo passo.
 
-Detalhes (em inglês): [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md).
+**Qualidade de imagem.** O `lowlat-probe gen --motion PX` desenha uma cena em movimento (uma cidade ao pôr
+do sol que desliza como um giro de câmera, com um objeto se movendo por cima) sob os mesmos carimbos e
+relógio, na mesma velocidade em pixels por segundo a 30 ou a 60 fps. O próprio teste de qualidade de
+quadro do PushFPS retém um de cada dois quadros reais e compara o quadro gerado com ele; o número é o
+**ganho sobre uma mistura simples** dos dois quadros reais (maior é melhor; abaixo de 0 o método é pior
+que misturar). As linhas abaixo têm o intervalo e o movimento de um **jogo a 30 fps jogando** (3 execuções
+cada, todas a partir de instalação limpa):
+
+| Geração de quadros | Giro de câmera moderado (960 px/s) | Giro de câmera rápido (2880 px/s) |
+|---|---|---|
+| FSR 4 | +0,34 dB | +0,13 dB |
+| **FSR 3.1** | **+0,83 dB** | **+0,79 dB** |
+| AMD FRC | +0,87 dB | −0,06 dB (mais pixels ruins) |
+
+- Nessa cena sintética o FSR 3.1 faz a melhor imagem com o mesmo atraso do FSR 4, e o FSR 4 é o mais fraco
+  dos três. A cena não é um jogo (os carimbos e o relógio mudam a cada quadro), então o teste com o GTA VI
+  compara a geração de quadros **FSR 4 e FSR 3.1**, as duas com upscaling FSR 4.
+- As diferenças ficam abaixo de 1 dB; com o dobro do intervalo, todo método fica abaixo da mistura no giro
+  rápido.
+
+Detalhes (em inglês): [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
+[docs/evidence/pushfps-fg-quality-motion-2026-11-29.md](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md).
 
 ## Firmware modificado: resultados
 
@@ -433,8 +453,25 @@ replugar a placa, a conferência visual da imagem e o próprio hardware.
   que tinham sobrado. É por isso que existe o princípio de engenharia 2. A linha de base mantém os
   seus números com uma nota de correção
   ([evidência](docs/evidence/pushfps-clean-install-2026-11-28.md)).
+- **Duas séries de testes ao mesmo tempo (29 de novembro de 2026):** para reiniciar a série de
+  qualidade de imagem do PushFPS com uma cena nova, a IA parou a série em andamento com a ferramenta
+  de tarefas em segundo plano, que encerrou só o shell de fora: o laço por baixo continuou. As duas
+  séries passaram a abrir o PushFPS na mesma placa de captura e a disputar a mesma sessão do
+  PresentMon; o dono viu duas janelas do PushFPS e pediu para reiniciar. Nenhum número desse trecho
+  foi aproveitado. O executor agora fecha qualquer cópia do PushFPS do banco que tenha ficado aberta
+  antes de cada execução e para com um arquivo `STOP` em vez de ser encerrado à força
+  ([evidência](docs/evidence/pushfps-fg-quality-motion-2026-11-29.md)).
 
 ## Licença
 
 MIT, veja [LICENSE](LICENSE). Uma futura pasta de plugin do OBS será GPL-2.0-or-later, porque o OBS
 é GPL, e terá o próprio arquivo de licença.
+
+## Marcas registradas
+
+Este projeto é totalmente independente. Ele não tem ligação com a Rockstar Games, a Take-Two
+Interactive ou a Sony Interactive Entertainment, nem é endossado ou patrocinado por elas. Grand Theft
+Auto, GTA e GTA VI são marcas registradas da Take-Two Interactive Software, Inc. (Rockstar Games);
+PlayStation e PS5 são marcas registradas da Sony Interactive Entertainment Inc. Os nomes são usados só
+para descrever o jogo e o console para os quais o projeto é testado. Nenhum conteúdo do jogo é usado: a
+imagem de teste do `lowlat-probe gen --motion` é desenhada pelo próprio programa.

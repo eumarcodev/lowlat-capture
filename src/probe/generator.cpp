@@ -1,6 +1,7 @@
 #include "generator.h"
 
 #include "clock.h"
+#include "motion.h"
 #include "stamp.h"
 
 #include <d3d11_1.h>
@@ -346,6 +347,38 @@ void Generator::threadMain(GenOptions o)
         return fail("CreateRenderTargetView failed " + hrText(hr));
     }
 
+    // Moving content (--motion): the scene and the object as textures, copied into the back buffer
+    // every refresh. Without --motion none of this exists and the picture is the grey one.
+    ComPtr<ID3D11Texture2D> sceneTex, objectTex;
+    int objectSize = 0;
+    if (o.motionPixelsPerSecond > 0) {
+        auto upload = [&](const motion::Image& img, ComPtr<ID3D11Texture2D>& tex) {
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width = UINT(img.width);
+            td.Height = UINT(img.height);
+            td.MipLevels = 1;
+            td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_IMMUTABLE;
+            td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            D3D11_SUBRESOURCE_DATA init{img.bgra.data(), UINT(img.width * 4), 0};
+            return device->CreateTexture2D(&td, &init, &tex);
+        };
+        objectSize = std::max(16, bh / 5);
+        hr = upload(motion::makeScene(bw, bh), sceneTex);
+        if (SUCCEEDED(hr)) hr = upload(motion::makeObject(objectSize), objectTex);
+        if (FAILED(hr)) {
+            if (exclusive) swap->SetFullscreenState(FALSE, nullptr);
+            DestroyWindow(hwnd);
+            return fail("creating the motion textures failed " + hrText(hr));
+        }
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), ", motion %.0f px/s", o.motionPixelsPerSecond);
+        modeNote += buf;
+    }
+    const double contentFps = o.refreshHz / double(o.holdRefreshes > 1 ? o.holdRefreshes : 1);
+
     {
         std::lock_guard lock(mutex_);
         mode_ = modeNote;
@@ -406,7 +439,21 @@ void Generator::threadMain(GenOptions o)
             stamp::layoutDigits(content % 1'000'000, 6, fleft, ftop, fw, digits);
         }
 
-        ctx->ClearView(rtv.Get(), gray, nullptr, 0);
+        if (sceneTex) {
+            const auto p = motion::place((content - 1) / uint64_t(hold), contentFps, o.motionPixelsPerSecond, bw, bh,
+                                         objectSize);
+            // The scene from column panOffset to its end at the left, then its start after it.
+            const D3D11_BOX right{UINT(p.panOffset), 0, 0, UINT(bw), UINT(bh), 1};
+            ctx->CopySubresourceRegion(backBuffer.Get(), 0, 0, 0, 0, sceneTex.Get(), 0, &right);
+            if (p.panOffset > 0) {
+                const D3D11_BOX left{0, 0, 0, UINT(p.panOffset), UINT(bh), 1};
+                ctx->CopySubresourceRegion(backBuffer.Get(), 0, UINT(bw - p.panOffset), 0, 0, sceneTex.Get(), 0, &left);
+            }
+            ctx->CopySubresourceRegion(backBuffer.Get(), 0, UINT(p.objectX), UINT(p.objectY), 0, objectTex.Get(), 0,
+                                       nullptr);
+        } else {
+            ctx->ClearView(rtv.Get(), gray, nullptr, 0);
+        }
         if (!panel.empty()) ctx->ClearView(rtv.Get(), black, toD3D(panel), UINT(panel.size()));
         if (!digits.empty()) ctx->ClearView(rtv.Get(), white, toD3D(digits), UINT(digits.size()));
         if (!whites.empty()) ctx->ClearView(rtv.Get(), white, toD3D(whites), UINT(whites.size()));

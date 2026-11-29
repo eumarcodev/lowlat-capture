@@ -1,4 +1,4 @@
-add_library(lowlat_stamp STATIC stamp.cpp stamp.h)
+add_library(lowlat_stamp STATIC stamp.cpp stamp.h motion.cpp motion.h)
 target_include_directories(lowlat_stamp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Capture backends, shared by lowlat-probe and lowlat-view.

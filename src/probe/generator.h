@@ -39,6 +39,10 @@ struct GenOptions {
     // whose frame rate is a fraction of the signal's. The clock shows the predicted time the content
     // first reached the screen, so the phone test still measures from its first appearance.
     int holdRefreshes = 1;
+    // 0 = the plain grey picture (the default). Above 0: a textured scene that pans this many
+    // pixels a second (of the generator's picture) under the stamps and clock, with an object
+    // moving over it (motion.h). Content frame time, not refreshes, sets the positions.
+    double motionPixelsPerSecond = 0;
 };
 
 struct DisplayRecord {
