@@ -14,7 +14,8 @@ versions: [SemVer](https://semver.org/).
   24.3–24.6 ms after), and the GTA VI preset now reaches the kept setting in one click. Also: the card was
   read back on FW4.5c (the latest). Measured again on the released build eumarcodev/PushFPS 4.5.9.2 from a
   clean install: both targets 24.3–24.7 ms p50 (PresentMon: Independent Flip, 60 fps); the GTA VI preset
-  25.3 ms p50; its 3 HUD areas, measured on their own in alternated pairs, cost about 0.5 ms. The FW4.2 / FW4.4 checks on the PS5 were closed
+  25.3 ms p50; its 3 HUD areas, measured on their own in alternated pairs, cost about 0.5 ms. On the PS5 with GTA VI the released build gives the same for both targets (25.5–28.4 ms
+  p50, p95 about 35 ms in both) and the HUD areas cost about 0.5 to 1 ms. The FW4.2 / FW4.4 checks on the PS5 were closed
   as not needed (evidence only, no firmware change).
 - `docs/evidence/pushfps-ps5-gta6-2026-11-29.md` and a README table: PushFPS with GTA VI on the PS5 (FSR 4
   frame generation 2X, FSR 4.1 upscaling to 4K, "60→30", full screen). Game fps 30, target 120 and "Lowest

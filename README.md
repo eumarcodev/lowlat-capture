@@ -316,6 +316,9 @@ upscaling to 4K, "60→30", full screen), three settings in turn, from PushFPS's
   120 is never reached by 60 frames a second); only its per-second figure now reads true. The GTA VI preset
   sets everything in one click and measures 25.3 ms p50. Its 3 HUD areas, measured on their own in
   alternated pairs, cost about 0.5 ms (+0.4 to +0.5 ms p50 in all 4 pairs, GPU work: still Independent Flip).
+- **The PS5 with GTA VI on the released build** (camera turning at one speed, 4 runs each): target 60 25.6–27.1 ms p50,
+  target 120 25.5–28.4 ms, p95 about 35 ms for both (a second group of real frames about 10 ms later, in both
+  targets, cause not measured). The HUD areas in the game: about 0.5 to 1 ms (p95 +0.5 to +1.0 ms in all 4 pairs).
 - FSR 3.1 frame generation was not played (the owner's choice).
 
 Details: [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),
