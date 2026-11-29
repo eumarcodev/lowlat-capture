@@ -255,6 +255,12 @@ FSR 4.1 para 4K, "60→30", tela cheia), três configurações em sequência, pe
 |---|---|---|
 | 120 | 24,7–24,9 ms | 24,3–24,4 ms |
 | 60 | 24,9, 26,0, 27,1, 30,6 ms | 24,4–24,6 ms |
+
+- **A versão lançada (eumarcodev/PushFPS 4.5.9.2) medida de novo a partir de uma instalação limpa:** os dois
+  alvos 24,3–24,7 ms de p50, PresentMon em Independent Flip a 60 fps em todas as execuções. O alvo de 120 não
+  mudou (um limite de 120 nunca é alcançado por 60 quadros por segundo); só o número por segundo dele passou a
+  ler o atraso real. A predefinição de GTA VI faz tudo em um clique e mede 25,3 ms de p50, cerca de 0,9 ms acima
+  da mesma configuração feita à mão, mais provavelmente pelas suas 3 áreas de HUD (não medidas sozinhas).
 - A geração de quadros FSR 3.1 não foi jogada (escolha do dono).
 
 Detalhes (em inglês): [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),

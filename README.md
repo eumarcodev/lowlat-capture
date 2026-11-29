@@ -310,6 +310,12 @@ upscaling to 4K, "60→30", full screen), three settings in turn, from PushFPS's
 |---|---|---|
 | 120 | 24.7–24.9 ms | 24.3–24.4 ms |
 | 60 | 24.9, 26.0, 27.1, 30.6 ms | 24.4–24.6 ms |
+
+- **The released build (eumarcodev/PushFPS 4.5.9.2) measured again from a clean install:** both targets
+  24.3–24.7 ms p50, PresentMon Independent Flip at 60 fps in every run. A target of 120 is unchanged (a cap of
+  120 is never reached by 60 frames a second); only its per-second figure now reads true. The GTA VI preset
+  sets everything in one click and measures 25.3 ms p50, about 0.9 ms above the same settings set by hand,
+  most likely its 3 HUD areas (not measured on their own).
 - FSR 3.1 frame generation was not played (the owner's choice).
 
 Details: [docs/evidence/pushfps-fg-amd-4k-2026-11-29.md](docs/evidence/pushfps-fg-amd-4k-2026-11-29.md),

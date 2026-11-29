@@ -86,6 +86,36 @@ build: FSR 4 2X, FSR upscaling to 4K, "60→30", low queue, full screen, 3 HUD a
 25.1 ms: the setting the owner kept after playing, in one click (its target reads 60, which costs the same as
 120 after #6).
 
+## The released build 4.5.9.2
+
+Both pull requests were merged and released as eumarcodev/PushFPS 4.5.9.2 (signature checked, installed on the
+measuring PC with its installer). The same series ran again on a bench copy of that installed release, the QML
+harness only added (its `Main.qml` is otherwise the release's, compared line by line), a fresh `--data-dir`
+each run, targets alternated, 4 runs each. Two instruments: PushFPS's per-frame log (real frames, arrival →
+Present end, first 12 s left out) and PresentMon (25 s a run).
+
+| Target | p50 per run | p95 per run | Dropped by the cap (25 s) | Per-second line | PresentMon |
+|---|---|---|---|---|---|
+| 120 | 24.4, 24.7, 24.3, 24.6 ms | 24.8–25.8 ms | 0 | 24.7–25.6 ms | Independent Flip, 60.0 fps |
+| 60 | 24.4, 24.3, 24.3, 24.7 ms | 24.8–25.3 ms | 0–2 | 24.8–25.1 ms | Independent Flip, 60.0 fps |
+
+The released build gives what the local build of the branch gave: a target of 60 costs what 120 costs (the
+p50 ranges are the same, 24.3–24.7 ms), and the per-second line agrees with the per-frame log. The two
+instruments agree (every run Independent Flip at 60 frames a second).
+
+What this means for a target of 120: nothing changed. A cap of 120 was never reached by 60 frames a second,
+before or after the fix, so that path is the same code; its runs here (24.3–24.7 ms) and before the fix
+(24.7–24.9 ms) differ by less than run-to-run spread, which is not counted as a gain. The only change a user of
+120 sees is that the per-second line now reads the frames' real delay. A method that goes past 2X (so 120
+frames a second are really shown) was not measured.
+
+The GTA VI preset on the released build, from a clean install, the dialog's own `apply()`, 2 runs: FSR 4
+2X, FSR upscaling to 4K, "60→30" (`contentRate` 5), target 60, low queue, full screen, 3 HUD areas, all in one
+click. Real frames p50 25.3 / 25.3 ms, p95 26.0 / 25.7 ms, Independent Flip at 60 fps. That is about 0.9 ms
+above the same settings set by hand (24.3–24.7 ms). The one setting that differs is the preset's 3 HUD areas
+(HUD protection), and the GPU's own time grew by about as much (`gpuReady` 6.8 against 5.9 ms, the generated
+frame 8.6 against 7.7 ms); the HUD areas were not measured on their own, so that cause is likely, not shown.
+
 ## Mistakes made while measuring
 
 - The PS5 numbers were read as one p95 a second; the figure was the last 40 s (Finding 1).
@@ -93,8 +123,12 @@ build: FSR 4 2X, FSR upscaling to 4K, "60→30", low queue, full screen, 3 HUD a
   log and mixed earlier runs into the four target-120 results (n ≈ 7000 frames where a run has ≈ 770). Those
   results were thrown away; the runner now deletes the bench copy's log before each run and the series was run
   again.
+- The first commit of this evidence went out without its DCO sign-off, which every commit here carries; it was
+  signed when the released build's section was added.
 
 ## Not done
 
-- The PS5 with GTA VI on the fixed build (the generator is on the card input tonight).
+- The PS5 with GTA VI on the released build (the generator is on the card input tonight).
 - The phone test (the owner dropped it).
+- The FW4.2 / FW4.4 checks on the PS5 were closed as not needed (the owner, 29 November 2026): they were
+  evidence only, and the card is on FW4.5c, the latest, with no firmware change.
