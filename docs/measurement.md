@@ -78,6 +78,12 @@ add before the picture is on screen:
 Both clocks are on the same monitor, so the monitor's own delay cancels out. The result is capture
 + app + composition, which the loopback `run` numbers cannot see.
 
+To test a game that runs slower than the signal (for example a 30 fps game in a 60 Hz signal, as
+GTA VI on the PS5), add `--content-fps 30` to the generator: each content frame (stamp, clock and
+frame number) is held for `gen-hz / content-fps` refreshes, and the clock shows the predicted time
+the content first reached the screen, so the delay is still measured from its first appearance. An
+app that removes repeated frames (PushFPS's "60→30" mode) then sees 30 new frames a second.
+
 ### 4b. Own viewer, self-measured (no phone)
 
 `lowlat-view` reads the generator's clock from every captured frame and draws its own clock (the

@@ -7,6 +7,15 @@ versions: [SemVer](https://semver.org/).
 
 ### Added
 
+- `docs/evidence/pushfps-fg-amd-4k-2026-11-29.md` and a README section: PushFPS frame generation on
+  AMD at 4K 2X with FSR 4.1 upscaling, by method, for 60 fps content and for a simulated 30 fps game
+  (GTA VI on a base PS5). At 30 fps FSR 4 and FSR 3.1 take 24.7 ms on the PC and AMD FRC 25.5 ms, all
+  at an even 60 fps; at 60 fps FSR 4 is the steadiest (16.6 ms). Picture quality not compared yet.
+- README: engineering principle 11, test the real use case (GTA VI at 30 fps on a base PS5), and that
+  goal in the Portuguese README's reasons for the project.
+- `lowlat-probe gen --content-fps N`: each content frame is held for `gen-hz / N` refreshes, as a
+  game at 30 fps in a 60 Hz signal (GTA VI on the PS5); the clock shows when the content first
+  reached the screen.
 - `docs/evidence/pushfps-window-composition-2026-11-29.md`: step 4 of the PushFPS plan (changed in
   eumarcodev/PushFPS, #4). While a picture plays in a window, PushFPS's "Lowest latency" hint says the
   desktop compositor adds up to two refreshes (12 ms at 165 Hz; measured 11.8–12.9 ms composed in a

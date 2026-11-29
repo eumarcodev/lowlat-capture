@@ -35,6 +35,10 @@ struct GenOptions {
     bool clock = true;      // draw the predicted display time in ms (for the phone test)
     double windowScale = 1.0;  // borderless window size as a fraction of the output
     bool windowBottom = false;  // place that window in the bottom-left corner instead of top-left
+    // Each content frame (stamp, clock, frame number) is drawn for this many refreshes, as a game
+    // whose frame rate is a fraction of the signal's. The clock shows the predicted time the content
+    // first reached the screen, so the phone test still measures from its first appearance.
+    int holdRefreshes = 1;
 };
 
 struct DisplayRecord {
