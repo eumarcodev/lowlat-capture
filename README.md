@@ -35,7 +35,13 @@ can be checked in the repository itself:
    the warm-up. When there is no measurable gain, it is reported as such.
    [CONTRIBUTING](CONTRIBUTING.md) requires `lowlat-probe` results before and after, and the raw
    logs are in [`docs/evidence/`](docs/evidence/), failed attempts included (FW4.5 and FW4.5b).
-2. **More than one instrument for the same number.** The loopback measures the card. A 240 fps
+2. **Every test starts from a clean install.** A setting left over from an earlier test can make
+   a result look better or worse than it is: a false positive. So before each test of an app's
+   settings (PushFPS included), the app goes back to the settings it has right after it is
+   installed, only the settings under test are changed, and only then does the test run. What was
+   changed is written next to the result. For the same reason PushFPS was removed from the
+   measuring PC on 28 November 2026, and each test starts from a fresh install.
+3. **More than one instrument for the same number.** The loopback measures the card. A 240 fps
    phone video measures the light leaving the screen. `lowlat-view` measures itself. A new
    instrument counts only after it has been checked against the physical reference.
 
@@ -46,36 +52,36 @@ can be checked in the repository itself:
    compositor (DWM) or straight to the screen (independent flip), whether vsync and tearing were
    on, and how long it took from `Present` to the screen. That is how the ~25 ms that PushFPS adds
    was split into its parts before any code was changed.
-3. **Gates before any irreversible step.** Before a flash write, in this order:
+4. **Gates before any irreversible step.** Before a flash write, in this order:
    - a backup checked by SHA-256;
    - a volatile experiment on the hardware (the single buffer was proven in RAM before FW4.5c);
    - tests in an 8051 simulator;
    - an independent review by another model, which gets only the code and not the conclusions of
      whoever wrote it;
    - and last, my approval of each write.
-4. **Done only with evidence.** Nothing is called finished while something is pending. What was not
+5. **Done only with evidence.** Nothing is called finished while something is pending. What was not
    verified is said in so many words (for example, "to be confirmed with the phone").
-5. **Generic, not built for my bench.** Runtime decisions come from what the system reports
+6. **Generic, not built for my bench.** Runtime decisions come from what the system reports
    (tearing support, display output, refresh rate), not from values fixed to my machine. The
    reference card is a measuring instrument. What was tested only on it is written as such,
    starting with the warning at the top of this README.
-6. **Architecture with separate responsibilities and a set budget.**
+7. **Architecture with separate responsibilities and a set budget.**
    - The measurement tools only read and never change the card.
    - Capture is one library shared by `lowlat-probe` and `lowlat-view`.
    - Each output has a delay budget, and [PLAN](docs/PLAN.md) holds the go/no-go rules of every
      phase. An output may not add more than 1 ms (p50) over the raw capture; the viewer adds
      0.37 ms.
-7. **Team process, even on a personal project.**
+8. **Team process, even on a personal project.**
    - Git Flow (`develop` and `main`, one branch per topic, small pull requests) and Conventional
      Commits with DCO.
    - Green CI, C++20 with `/W4 /permissive-` and no warnings.
    - Unit tests for the logic that decides results (stamp and clock decoding, the flash writer, the
      firmware patches).
    - Code and commits in English; documentation in Portuguese and English.
-8. **Mistakes in the open.** The AI's mistakes and how they were caught are listed in
+9. **Mistakes in the open.** The AI's mistakes and how they were caught are listed in
    [AI models used, and the mistakes they made](#ai-models-used-and-the-mistakes-they-made), not
    erased from the history.
-9. **Cost and continuity.** Every step is checked before waiting on it, because a test that never
+10. **Cost and continuity.** Every step is checked before waiting on it, because a test that never
    started must not burn hours of agent time. What each step taught (numbers, pitfalls, procedures)
    goes into a project memory, [ai-memory](https://github.com/akitaonrails/ai-memory), so any
    session, from any agent, can continue without losing context.
@@ -337,6 +343,11 @@ re-plugging the card, the visual check of the picture, and the hardware itself.
   1.7 times a minute: after a late frame the phase really moves, and far phase readings still
   ended the single buffer. FW4.5c no longer lets phase readings end it, and holds
   ([evidence](docs/evidence/fw4-5-single-buffer-2026-11-28.md)).
+- **PushFPS baseline (28 November 2026):** the AI measured PushFPS with the settings it found on the
+  PC and concluded that frame generation never reaches independent flip. Measured again the same
+  evening from a clean install, it does; the composition came from leftover settings. This is why
+  engineering principle 2 exists. The baseline keeps its numbers with a correction note
+  ([evidence](docs/evidence/pushfps-clean-install-2026-11-28.md)).
 
 ## Licence
 

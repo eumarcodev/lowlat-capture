@@ -7,6 +7,22 @@ versions: [SemVer](https://semver.org/).
 
 ### Added
 
+- `docs/evidence/pushfps-measure-clock-2026-11-29.md`: step 3 of the PushFPS plan (changed in
+  eumarcodev/PushFPS). PushFPS draws the phone test's native clock into its own frame, off unless
+  switched on; full screen stays in independent flip (0.85 ms) and `read_clocks.py` reads both clocks.
+  First local build of PushFPS on the reference PC.
+- `docs/evidence/pushfps-lowest-latency-2026-11-28.md`: step 2 of the PushFPS plan (changed in
+  eumarcodev/PushFPS). "Lowest latency" with frame
+  generation off presents with tearing: `Present` to screen 3.9 → 0.8 ms on a fixed 165 Hz, 24–33 →
+  under 1 ms with VRR and Windows' dynamic refresh rate on (which holds the desktop at 60 Hz), equal
+  with VRR running. The TV needs Game Mode for VRR.
+- README: engineering principle 2, every test starts from a clean install (the app back to its
+  installed defaults, only the settings under test changed). PushFPS was removed from the
+  measuring PC for this.
+- `docs/evidence/pushfps-clean-install-2026-11-28.md`: PushFPS 4.5.9 measured again from a clean
+  install. Frame generation with upscaling reaches independent flip in full screen (0.39 ms p50
+  `Present` to screen with tearing, 3.7 ms with the default vsync); a notice over the picture forces
+  composition for about 3 s. The baseline's "never reaches independent flip" is corrected there.
 - `tools/fw-probe/genlock_ctl.py`: controls the FW4.2 genlock routine over HID (volatile; writes
   only its XDATA state block).
 - FW4.1b, FW4.2 and FW4.3 results on the reference card: both images written and verified, both
